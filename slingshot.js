@@ -114,7 +114,7 @@
           <button type="button" class="sl-btn primary sl-launch">Launch</button>
           <button type="button" class="sl-btn sl-aim">Aim with camera</button>
         </div>
-        <button type="button" class="sl-link sl-pairbtn">Pair a computer</button>
+        <div class="sl-links"><button type="button" class="sl-link sl-pairbtn">Pair a computer</button><button type="button" class="sl-link sl-yardbtn">Visit a Shared Backyard</button></div>
       </div>
       <div class="sl-card sl-pair" hidden>
         <p class="sl-eyebrow">Pair a computer</p>
@@ -122,8 +122,7 @@
         <div class="sl-actions sl-pair-actions"></div>
       </div>
       <div class="sl-away" hidden>
-        <p class="sl-away-where"></p>
-        <p class="sl-away-note"></p>
+        <div class="sl-away-cap"><p class="sl-away-where"></p><p class="sl-away-note"></p></div>
         <button type="button" class="sl-btn primary sl-recall">Call him home</button>
         <button type="button" class="sl-link sl-journal">His journal</button>
         <button type="button" class="sl-socket" aria-label="Call him home"></button>
@@ -134,6 +133,7 @@
     root_.querySelector('.sl-launch').addEventListener('click', (e) => { e.stopPropagation(); buttonLaunch(); });
     root_.querySelector('.sl-aim').addEventListener('click', (e) => { e.stopPropagation(); aimWithCamera(); });
     root_.querySelector('.sl-pairbtn').addEventListener('click', (e) => { e.stopPropagation(); openPairing(); });
+    root_.querySelector('.sl-yardbtn').addEventListener('click', (e) => { e.stopPropagation(); openPairing(null, 'yard-intro'); });   // 5.5
     root_.querySelector('.sl-recall').addEventListener('click', (e) => { e.stopPropagation(); recall(); });
     root_.querySelector('.sl-socket').addEventListener('click', (e) => { e.stopPropagation(); recall(); });
     root_.querySelector('.sl-journal').addEventListener('click', (e) => { e.stopPropagation(); if (root.EyesJournal) EyesJournal.open('lately'); });   // 5.3
@@ -165,7 +165,9 @@
     rb.textContent = st === 'RECALL' ? 'Calling him home…' : 'Call him home';
     if (away) {
       const name = (S.away && S.away.name) || 'your computer';
-      e.querySelector('.sl-away-where').textContent = 'Exploring ' + name;
+      const yard = S.away && R() && R().isYard && R().isYard(S.away.device);          // 5.5: a friend's computer
+      e.querySelector('.sl-away-where').textContent = (yard ? 'Visiting ' : 'Exploring ') + name;
+      e.querySelector('.sl-away-where').title = (yard ? 'Visiting ' : 'Exploring ') + name;
       e.querySelector('.sl-away-note').textContent = S.note || '';
     }
   }
@@ -175,7 +177,7 @@
     box.replaceChildren();
     const ids = Object.keys(S.devices);
     if (!ids.length) {
-      box.append(el('p', { class: 'sl-empty', text: 'No computer paired yet. Pair one to send him exploring.' }));
+      box.append(el('p', { class: 'sl-empty', text: 'No computer paired yet. Pair one to send him exploring, or visit a friend’s Shared Backyard.' }));
       S.target = null;
     }
     if (S.target && !S.devices[S.target]) S.target = null;
@@ -183,8 +185,12 @@
     for (const id of ids) {
       const p = S.presence[id];
       const state = id === S.target && S.ready === 'ready' ? 'ready' : p ? (p.online ? 'online' : 'offline') : 'checking';
-      const chip = el('button', { type: 'button', class: 'sl-chip' + (id === S.target ? ' on' : ''), role: 'radio', 'aria-checked': String(id === S.target), 'data-state': state },
+      const yard = !!S.devices[id].yard;          // 5.5: a temporary Shared Backyard, never one of your own computers
+      const until = yard ? new Date(Date.now() + Math.max(0, S.devices[id].exp - R().now())).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
+      const chip = el('button', { type: 'button', class: 'sl-chip' + (id === S.target ? ' on' : '') + (yard ? ' sl-chip-yard' : ''), role: 'radio', 'aria-checked': String(id === S.target), 'data-state': state,
+        'aria-label': S.devices[id].name + (yard ? ', Shared Backyard until ' + until : '') },
         el('span', { class: 'sl-dot', 'aria-hidden': 'true' }), el('span', { class: 'sl-chip-name', text: S.devices[id].name }),
+        yard ? el('span', { class: 'sl-chip-tag', text: 'backyard · until ' + until }) : '',
         el('span', { class: 'sl-chip-state', text: { ready: 'ready', online: 'awake', offline: 'not running', checking: '…' }[state] }));
       chip.addEventListener('click', (ev) => { ev.stopPropagation(); select(id); });
       box.append(chip);
@@ -214,7 +220,7 @@
       return;
     }
     go('SLING_OPEN', 'open');
-    S.devices = (R() && R().cached().devices) || {};
+    S.devices = withYards((R() && R().cached().devices) || {});
     renderTargets();
     // he settles back into the pouch: a little lower, attentive, looking up the way he'd fly
     B.tdy = 0; B.tpupil = 1.08; B.tgx = 0; B.tgy = -0.55; B.sq = -0.06;
@@ -224,7 +230,7 @@
   }
   async function refreshDevices() {
     try {
-      S.devices = await R().devices(true);
+      S.devices = withYards(await R().devices(true));
       renderTargets();
       lockOn();
     } catch (e) { if (e.code === 'offline') say("You're offline. He can explore again when you're back online.", true); }
@@ -239,7 +245,15 @@
       if (S.target === id && p.online) { S.lock = ms(); B.tpupil = 0.92; buzz(6); redraw(); }
     } catch (e) { S.presence[id] = { online: false }; renderTargets(); }
   }
+  // 5.5: your own computers, then the Shared Backyards you may currently visit (temporary, marked as such)
+  function withYards(devs) {
+    const out = Object.assign({}, devs);
+    try { for (const [id, y] of Object.entries(R().yards ? R().yards() : {})) if (!out[id]) out[id] = { name: y.name, yard: true, exp: y.exp }; } catch (e) {}
+    return out;
+  }
   function deviceName(id) {
+    const y = R() && R().yards ? R().yards()[id] : null;
+    if (y) return y.name;
     const d = (S.devices[id]) || ((R() && R().cached().devices) || {})[id];
     return d ? d.name : 'your computer';
   }
@@ -478,17 +492,19 @@
   }
 
   // ---------------------------------------------------------------- pairing
-  function openPairing(code) {
+  function openPairing(code, step) {
     if (S.state !== 'SLING_OPEN' && S.state !== 'PAIRING') return;
     dropPrepared();
     if (S.state !== 'PAIRING') go('PAIRING', 'pair');
-    pairStep(code ? 'checking' : 'intro', code);
+    pairStep(code ? 'checking' : (step || 'intro'), code);
   }
   function pairStep(step, data) {
     const body = S.el.querySelector('.sl-pair-body'), acts = S.el.querySelector('.sl-pair-actions');
     body.replaceChildren(); acts.replaceChildren();
     const btn = (label, cls, fn) => { const b = el('button', { type: 'button', class: 'sl-btn ' + (cls || ''), text: label }); b.addEventListener('click', (e) => { e.stopPropagation(); fn(); }); acts.append(b); return b; };
     let focus = null;
+    S.el.querySelector('.sl-pair .sl-eyebrow').textContent = /^yard/.test(step) || (data && data.yard) ? 'Shared Backyard' : 'Pair a computer';
+    if (/^yard/.test(step)) { focus = yardStep(step, data, body, btn); if (focus && S.api && S.api.keyboard()) setTimeout(() => focus.focus({ preventScroll: true }), 30); return; }
     if (step === 'intro') {
       body.append(el('p', { text: 'On the computer, start the EYES companion and choose “Pair with phone”. It shows a code.' }));
       const ids = Object.keys(S.devices);
@@ -547,7 +563,90 @@
     go('SLING_OPEN', 'back');
     refreshDevices();
   }
+  // ---------------------------------------------------------------- 5.5 Shared Backyard: asking to visit
+  function yardStep(step, data, body, btn) {
+    let focus = null;
+    if (step === 'yard-intro') {
+      body.append(el('p', { text: 'A friend can let him visit their computer for a while. On their computer: EYES → Shared Backyard → Open. It shows an invitation.' }),
+        el('p', { class: 'sl-small', text: 'A visit isn’t a pairing: their computer can host him only, can’t see his journal, and the permission ends by itself. You can call him home any time.' }));
+      const ys = R().yards ? R().yards() : {};
+      if (Object.keys(ys).length) {
+        const list = el('div', { class: 'sl-known', role: 'list', 'aria-label': 'Backyards he may visit' });
+        for (const [id, y] of Object.entries(ys)) {
+          const leave = el('button', { type: 'button', class: 'sl-link', 'aria-label': 'Leave ' + y.name, text: 'Leave' });
+          leave.addEventListener('click', async (e) => {
+            e.stopPropagation();
+            try { await R().yardRevoke(id); if (S.target === id) S.target = null; delete S.devices[id]; say('He won’t visit ' + y.name + ' again unless they invite him.'); pairStep('yard-intro'); }
+            catch (err) { say(err.code === 'away' ? err.message : err.code === 'offline' ? 'You’re offline.' : 'Couldn’t leave it. Try again.', true); }
+          });
+          list.append(el('div', { class: 'sl-known-row', role: 'listitem' }, el('span', { text: y.name + ' · until ' + new Date(Date.now() + y.exp - R().now()).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) }), leave));
+        }
+        body.append(list);
+      }
+      if (root.EyesAbility && EyesAbility.order().includes('vision')) focus = btn('Scan with Vision', 'primary', () => aimWithCamera(true));
+      const t = btn('Type the code', focus ? '' : 'primary', () => pairStep('yard-type'));
+      focus = focus || t;
+      btn('Back', '', backToMain);
+    } else if (step === 'yard-type') {
+      const input = el('input', { type: 'text', class: 'sl-input', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', 'aria-label': 'Invitation code', placeholder: 'Y xxxx xxxx …' });
+      body.append(el('p', { text: 'Type the invitation code shown on your friend’s computer (it starts with Y; spaces don’t matter).' }), input);
+      const go_ = () => handleCode(input.value);
+      input.addEventListener('keydown', (e) => { if (e.key === 'Enter') go_(); });
+      btn('Continue', 'primary', go_);
+      btn('Back', '', () => pairStep('yard-intro'));
+      focus = input;
+    } else if (step === 'yard-confirm') {
+      const info = data;
+      const prefs = { spar: true, battle: true };
+      const opt = (label, key) => { const l = el('label', { class: 'sl-opt' }); const c = el('input', { type: 'checkbox' }); c.checked = true; c.addEventListener('change', () => { prefs[key] = c.checked; }); l.append(c, el('span', { text: label })); return l; };
+      body.append(el('p', { text: 'Visit “' + info.name + '”?' }),
+        el('p', { class: 'sl-small', text: 'Its owner approves on their computer. If they say yes, he can visit there for up to 6 hours. Your other computers stay as they are.' }),
+        opt('He may play-spar with other Eyes there', 'spar'), opt('I may be invited to battles there', 'battle'));
+      focus = btn('Ask to visit', 'primary', () => doYard(info, prefs));
+      btn('Cancel', '', backToMain);
+    } else if (step === 'yard-waiting') {
+      body.append(el('p', { text: 'Waiting for “' + data.name + '” to approve…' }), el('p', { class: 'sl-small', text: 'Ask them to look at their computer.' }));
+      btn('Cancel', '', () => { if (S.pairAbort) S.pairAbort.abort(); backToMain(); });
+    } else if (step === 'yard-done') {
+      const until = new Date(Date.now() + data.exp - R().now()).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      body.append(el('p', { text: 'He may visit “' + data.name + '” until ' + until + '. Pull him back and let go to send him there.' }),
+        el('p', { class: 'sl-small', text: 'Call him home whenever you like. To end the permission early: Visit a Shared Backyard → Leave.' }));
+      focus = btn('Done', 'primary', backToMain);
+    }
+    return focus;
+  }
+  async function doYard(info, prefs) {
+    S.pairAbort = new AbortController();
+    pairStep('yard-waiting', info);
+    try {
+      await R().yardClaim(info, prefs);
+      const r = await R().yardAwait(info, S.pairAbort.signal);
+      if (S.state !== 'PAIRING' || r === 'cancelled') return;
+      if (r === 'no') return pairStep('error', '“' + info.name + '” said not this time.');
+      if (r !== 'ok') return pairStep('error', 'The invitation expired. Ask for a new one.');
+      const y = await R().yardGrant(info);
+      if (S.state !== 'PAIRING') return;
+      S.target = info.device;
+      S.devices = withYards(S.devices);
+      pairStep('yard-done', Object.assign({}, info, y));
+      buzz([10, 40, 10]);
+    } catch (e) {
+      if (S.state !== 'PAIRING') return;
+      pairStep('error', e.code === 'offline' ? 'You’re offline. Connect, then try again.' : e.message || 'That didn’t work.');
+    }
+  }
   async function handleCode(text) {
+    if (R().parseYard && R().parseYard(text)) {                      // 5.5: a Shared Backyard invitation
+      if (S.state === 'SLING_OPEN') go('PAIRING', 'code');
+      pairStep('yard-waiting', { name: '…' });
+      S.el.querySelector('.sl-pair-body').firstChild.textContent = 'Checking the invitation…';
+      try {
+        const info = await R().yardInspect(text);
+        if (S.state !== 'PAIRING') return;
+        pairStep('yard-confirm', info);
+      } catch (e) { pairStep('error', e.code === 'offline' ? 'You’re offline. Connect, then try again.' : e.message || 'That invitation didn’t work.'); }
+      return;
+    }
     const target = R().parseTarget(text);
     if (target) {
       if (S.state === 'PAIRING') go('SLING_OPEN', 'aim');
@@ -708,6 +807,72 @@
     return low ? 6 : 10;
   }
 
+  // 5.5 (owner-reported): while music plays, the launcher writes the song title and artist under the Eye at
+  // h*0.49 + size*1.37, exactly where the away caption used to sit. Give each its own place: the away card goes
+  // below the song lines; if that would run into the dock (small screens, landscape), it moves beside the Eye.
+  function musicLines() {
+    const m = document.getElementById('music');
+    if (!m || m.hidden || !m.classList.contains('shown')) return null;
+    const t = document.getElementById('track'), a = document.getElementById('artist');
+    if (!t || !t.textContent) return null;
+    const rt = t.getBoundingClientRect(), ra = a && a.textContent ? a.getBoundingClientRect() : rt;
+    return rt.height ? { top: rt.top, bottom: Math.max(rt.bottom, ra.bottom) } : null;
+  }
+  function placeAway(card, H, size) {
+    const music = musicLines();
+    const cap = card.querySelector('.sl-away-cap');
+    const dock = document.getElementById('dock');
+    const floor = dock && dock.getBoundingClientRect().height ? dock.getBoundingClientRect().top - 8 : innerHeight - 8;
+    const landscape = innerWidth > innerHeight && innerWidth > 520;
+    const battle = !!card.querySelector('.yb-live');              // 5.5: a battle invitation or a battle in progress
+    const reset = () => { cap.style.position = cap.style.left = cap.style.top = cap.style.width = ''; };
+    const mode = (m) => { for (const k of ['sl-away-side', 'sl-away-split', 'sl-away-panel']) card.classList.toggle(k, k === m); };
+    card.classList.toggle('sl-away-music', !!music);
+    card.style.maxHeight = '';
+    const below = music ? music.bottom + 10 : H.y + size * 1.35;
+    const sock = card.querySelector('.sl-socket'), sd = sock ? sock.style.display : '';
+    if (sock) sock.style.display = 'none';           // measure the card, not the (invisible) tap-to-recall socket
+    const hgt = card.scrollHeight || 120;
+    if (sock) sock.style.display = sd;
+    if (!music && !battle && below + hgt <= floor) {               // as always: the whole card under the empty socket
+      mode(null); reset();
+      card.style.left = card.style.width = '';
+      card.style.top = below + 'px';
+      return;
+    }
+    if (landscape) {                                              // beside the Eye, clear of the song lines and the dock
+      mode('sl-away-side'); reset();
+      card.style.left = (H.x + size * 1.55) + 'px';
+      card.style.width = Math.max(180, Math.min(280, innerWidth - (H.x + size * 1.55) - 12)) + 'px';
+      card.style.top = Math.max(8, Math.min(floor - hgt, H.y - hgt / 2)) + 'px';
+      card.style.maxHeight = (floor - 8) + 'px';
+      return;
+    }
+    if (battle) {                                                 // a compact panel in the largest free band (it may cover the empty socket)
+      mode('sl-away-panel'); reset();
+      card.style.left = card.style.width = '';
+      const top0 = Math.max(8, H.y - size * 1.55);
+      const bands = music ? [[top0, music.top - 8], [music.bottom + 8, floor]] : [[top0, floor]];
+      const band = bands.sort((p, q) => (q[1] - q[0]) - (p[1] - p[0]))[0];
+      const h = Math.min(hgt, band[1] - band[0]);
+      card.style.maxHeight = (band[1] - band[0]) + 'px';
+      card.style.top = Math.max(band[0], band[1] - h) + 'px';
+      return;
+    }
+    // portrait, music (or not enough room): the caption above the Eye, the buttons in a row underneath
+    mode('sl-away-split');
+    card.style.left = card.style.width = '';
+    const rows = card.offsetHeight || 48;
+    const cardTop = Math.max(below - 2, Math.min(below + 2, floor - rows));
+    card.style.top = cardTop + 'px';
+    // the card is translated (-50%), which makes it the containing block: place the caption relative to the card
+    const w = Math.min(320, innerWidth - 40), cw = card.offsetWidth || w;
+    const capTop = Math.max(8, H.y - size * 1.45 - (cap.offsetHeight || 40));
+    cap.style.position = 'absolute';
+    cap.style.width = w + 'px';
+    cap.style.left = ((cw - w) / 2) + 'px';
+    cap.style.top = (capTop - cardTop) + 'px';
+  }
   // ---------------------------------------------------------------- painting into the Eye's canvas
   function frame(ctx, g) {
     S.g = g;
@@ -718,7 +883,7 @@
       const blocked = (() => { const h = host(); return h ? h.blocked() : ''; })();
       S.el.style.visibility = blocked && (st === 'AWAY' || st === 'RECALL') ? 'hidden' : '';
       const card = S.el.querySelector('.sl-away');
-      if (card && !card.hidden) card.style.top = (H.y + size * 1.35) + 'px';
+      if (card && !card.hidden) placeAway(card, H, size);
       const sock = S.el.querySelector('.sl-socket');
       if (sock) { sock.style.left = (H.x - size) + 'px'; sock.style.top = (H.y - size) + 'px'; sock.style.width = sock.style.height = size * 2 + 'px'; }
     }

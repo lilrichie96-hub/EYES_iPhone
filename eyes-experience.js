@@ -113,11 +113,12 @@
   }
 
   // the phone writes the receipt for the visit it just committed (owner on the holder's behalf)
-  async function custody(tid, device) {
+  // 5.5: `guest` marks a Shared Backyard visit (g: true), whose memories may upload for 48 h after it ends
+  async function custody(tid, device, guest) {
     if (!tid || !device) return false;
     try {
       const b = await base();
-      await call('PUT', b + '/cus/' + tid, { dev: device, at: { '.sv': 'timestamp' }, seen: { '.sv': 'timestamp' } }, 8000);
+      await call('PUT', b + '/cus/' + tid, Object.assign({ dev: device, at: { '.sv': 'timestamp' }, seen: { '.sv': 'timestamp' } }, guest ? { g: true } : {}), 8000);
       return true;
     } catch (e) { return false; }       // the computer writes it too; a denial just means it was first
   }

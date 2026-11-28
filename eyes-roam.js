@@ -1,4 +1,8 @@
 /* EYES 5.1 · Free Roam protocol, phone side (freeRoamV1). No UI here; slingshot.js drives it.
+   5.5: Shared Backyard, guest side. A friend's computer shows an invitation (EYESYARD1:<id>); this phone claims
+   it, the host approves on the computer, and this phone then writes a TEMPORARY grant (freeRoamV1/guest/<me>/<computer>,
+   6 h, revocable any time) that lets that computer host this creature, and only that. It is never a pairing: the
+   computer gets no device registration and no journal access. Backyards are listed apart from your own computers.
    5.3: remembers which visit (transferId) he is away on / coming home from (lastVisit), and asks
    eyes-experience.js to write that visit's custody receipt right after a launch commits.
 
@@ -171,7 +175,7 @@
   async function heartbeat() {
     const me = await session();
     const sent = Date.now();
-    const r = await call('PUT', 'pres/' + me.uid + '/' + me.uid, { at: { '.sv': 'timestamp' }, on: true, v: '5.3.0' });
+    const r = await call('PUT', 'pres/' + me.uid + '/' + me.uid, { at: { '.sv': 'timestamp' }, on: true, v: '5.5.0' });
     learn(r.data && r.data.at, sent);
   }
 
@@ -254,7 +258,7 @@
     call('DELETE', 'req/' + s.me + '/' + P.tid).catch(() => {});
     // 5.3: the custody receipt for this visit, so whatever he discovers there can follow him home (best effort;
     // the computer writes the same receipt when it lands)
-    try { if (root.EyesExperience) EyesExperience.custody(P.tid, P.device); } catch (e) {}
+    try { if (root.EyesExperience) EyesExperience.custody(P.tid, P.device, isYard(P.device)); } catch (e) {}
     return r.data;
   }
   async function cancel(P) {
@@ -308,6 +312,82 @@
     return { home: true, by: 'recall' };
   }
 
+  // ---------------------------------------------------------------- 5.5 Shared Backyard (guest side)
+  const YARD_PREFIX = 'EYESYARD1:';
+  const GRANT_MS = 6 * 3600000;                   // how long a backyard may host him (rules cap: 12 h); revocable
+  function parseYard(text) {
+    let s = String(text || '').trim();
+    if (!s.toUpperCase().startsWith(YARD_PREFIX)) {
+      s = s.replace(/[\s.]/g, '');
+      return /^Y[A-Za-z0-9_-]{32}$/.test(s) ? s.slice(1) : null;           // typed: "Y" + the 32-character code
+    }
+    s = s.slice(YARD_PREFIX.length).replace(/[\s.]/g, '');
+    return /^[A-Za-z0-9_-]{32}$/.test(s) ? s : null;
+  }
+  async function yardInspect(code) {
+    const iid = parseYard(code);
+    if (!iid) throw err("That isn't a Shared Backyard invitation", 'badcode');
+    const me = await session();
+    let data = null;
+    try { data = (await call('GET', 'yinv/' + iid)).data; } catch (e) { if (e.code !== 'denied') throw e; }
+    if (!data || !data.dev) throw err('That invitation has expired. Ask the host for a new one.', 'expired');
+    if (data.claim || data.exp < now() - 2000) throw err(data.claim ? 'That invitation was already used. Ask the host for a new one.' : 'That invitation has expired. Ask the host for a new one.', 'expired');
+    const own = (local().devices || {})[data.dev];
+    if (own) throw err('“' + cleanName(data.name) + '” is already one of your own computers. Send him there from your list.', 'own');
+    if (data.dev === me.uid) throw err('That invitation belongs to this phone', 'badcode');
+    return { iid, device: data.dev, name: cleanName(data.name) || 'a computer', exp: data.exp };
+  }
+  // ask to visit; the host sees his name and look and decides on the computer
+  async function yardClaim(info, prefs) {
+    const me = await session();
+    const L = look();
+    const D = root.HavenDNA, n = D && D.dna && D.dna() ? cleanName(D.dna().name).slice(0, 24) : '';
+    const claim = { uid: me.uid, name: phoneName(), cn: n || 'Eye', at: { '.sv': 'timestamp' }, skin: L.skin, sp: !(prefs && prefs.spar === false), bt: !(prefs && prefs.battle === false) };
+    if (L.p && L.p.length <= 4000) claim.p = L.p;
+    await call('PUT', 'yinv/' + info.iid + '/claim', claim);
+    return true;
+  }
+  // 'ok' | 'no' | 'expired' | 'cancelled'
+  async function yardAwait(info, signal, ms) {
+    const end = Date.now() + (ms || 180000);
+    while (Date.now() < end) {
+      if (signal && signal.aborted) return 'cancelled';
+      try {
+        const { data } = await call('GET', 'yinv/' + info.iid, undefined, { timeout: 6000 });
+        if (!data) return 'expired';
+        if (data.no) return 'no';
+        if (data.ok) return 'ok';
+        if (data.exp < now()) return 'expired';
+      } catch (e) { if (e.code !== 'offline') throw e; }
+      await sleep(1200);
+    }
+    return 'expired';
+  }
+  async function yardGrant(info) {
+    const me = await session();
+    const exp = now() + GRANT_MS;
+    const r = await call('PUT', 'guest/' + me.uid + '/' + info.device, { inv: info.iid, name: info.name.slice(0, 32), exp, at: { '.sv': 'timestamp' } });
+    const yards = Object.assign({}, local().yards);
+    yards[info.device] = { name: info.name, exp: (r.data && r.data.exp) || exp, at: Date.now() };
+    save({ yards });
+    return yards[info.device];
+  }
+  function yards() {
+    const out = {}, t = now();
+    for (const [id, y] of Object.entries(local().yards || {})) if (y && y.exp > t) out[id] = y;
+    return out;
+  }
+  // leave a backyard for good: he must be home first; the grant goes away at once
+  async function yardRevoke(device) {
+    const me = await session();
+    const away = local().away;
+    if (away && away.device === device) throw err('He’s visiting there right now. Call him home first.', 'away');
+    await call('DELETE', 'guest/' + me.uid + '/' + device);
+    const y = Object.assign({}, local().yards); delete y[device];
+    save({ yards: y });
+  }
+  const isYard = (device) => !!(local().yards || {})[device];
+
   // an aiming code: 'EYESROAM1:T:<device uid>' (shown by a paired computer). It only selects a computer this
   // phone already paired with; it can't introduce a new one.
   function parseTarget(text) {
@@ -316,7 +396,10 @@
   }
   root.EyesRoam = {
     QR_PREFIX, parseCode, parseTarget,
-    isCode: (t) => { const s = String(t || '').trim().toUpperCase(); return s.startsWith(QR_PREFIX) && (!!parseCode(t) || !!parseTarget(t)); },
+    isCode: (t) => { const s = String(t || '').trim().toUpperCase(); return (s.startsWith(QR_PREFIX) && (!!parseCode(t) || !!parseTarget(t))) || (s.startsWith(YARD_PREFIX) && !!parseYard(t)); },
+    YARD_PREFIX, parseYard, yardInspect, yardClaim, yardAwait, yardGrant, yards, yardRevoke, isYard,
+    yardCall: (method, path, body) => call(method, path, body, { timeout: 8000 }).then((r) => r.data),      // 5.5: desktop battles (eyes-yard-battle.js)
+    me: () => session().then((u) => u.uid),
     inspect, pair, devices, unpair, presence, heartbeat,
     where, prepare, awaitReady, commitLaunch, cancel, recall,
     cached: () => local(), now, look, phoneName,

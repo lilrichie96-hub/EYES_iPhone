@@ -113,7 +113,7 @@
   function entries(m, opts) {
     opts = opts || {};
     const J = CAT().journal, tn = tone(opts.temperament);
-    const firstD = new Map(), firstA = new Map(), firstF = new Map();
+    const firstD = new Map(), firstA = new Map(), firstF = new Map(), firstS = new Map(), peersSeen = new Map();
     const out = [];
     let anyFish = false, anyFlower = false, anyPortal = false;
     for (const h of m.highlights) {
@@ -169,6 +169,11 @@
       } else if (h.t === 'visit_started') {
         text = fill(pick(J.visit.first, h.i, tn), { device: d.device || h.device });
         kind = 'visit'; keep = true;
+      } else if (SOCIAL.includes(h.t) && J.social) {                     // 5.5 Shared Backyard: his own memory of time with a friend
+        const r = social(h, d, J.social, tn, firstS, peersSeen);
+        if (!r) continue;
+        ({ text, kind, keep, arts } = r);
+        cat = r.cat || null;
       } else continue;
       out.push({ id: h.i, at: h.at, kind, text, keepsake: keep, cat, arts, vs: d.vs || 0, tid: h.tid, dev: h.dev, device: h.device });
     }
@@ -182,6 +187,45 @@
     }
     out.sort((a, b) => b.at - a.at || (a.id < b.id ? 1 : -1));
     return out;
+  }
+  // ------------------------------------------------------------------ 5.5 social memories (each creature's own perspective)
+  const SOCIAL = ['social_met', 'social_activity_completed', 'social_activity_failed', 'shared_expedition_completed', 'social_visit_completed', 'friendly_spar_completed', 'desktop_battle_completed'];
+  function social(h, d, JS, tn, firstS, peersSeen) {
+    const peer = String(d.pn || 'a friend').slice(0, 24), vars = { peer, device: h.device || 'a computer' };
+    const seenBefore = d.peer ? (peersSeen.get(d.peer) || 0) : 0;
+    if (d.peer) peersSeen.set(d.peer, seenBefore + 1);
+    const T = (key, fb) => fill(pick(JS[key] || JS[fb] || [], h.i, tn), vars);
+    if (h.t === 'social_met') return { text: T('met'), kind: 'social', keep: true, arts: [] };
+    if (h.t === 'social_activity_completed' || h.t === 'social_activity_failed') {
+      const act = String(d.activity || '');
+      const failed = h.t === 'social_activity_failed';
+      const first = !firstS.has(act + (failed ? '!' : ''));
+      firstS.set(act + (failed ? '!' : ''), true);
+      let key = failed ? (JS[act + '.failed'] ? act + '.failed' : 'failed') : act;
+      if (!failed && act === 'rest') key = d.watched ? 'rest.watch' : seenBefore >= 3 ? 'rest.old' : 'rest';
+      else if (!failed && first && JS[act + '.first']) key = act + '.first';
+      if (!JS[key]) key = failed ? 'failed' : 'catch';
+      return { text: T(key), kind: failed ? 'failed' : act === 'rest' ? 'rest' : 'social', keep: first && !failed, arts: [] };
+    }
+    if (h.t === 'shared_expedition_completed') {
+      const id = ((CAT().sources || {}).expedition || {})[d.find];
+      const I = id ? info(id) : null;
+      vars.a = I ? I.a : 'something strange';
+      return { text: T(d.both === false ? 'expedition.alone' : 'expedition'), kind: 'expedition', keep: true, arts: I ? [id] : [], cat: I ? I.cat : null };
+    }
+    if (h.t === 'social_visit_completed') {
+      vars.duration = duration((d.minutes || 0) * 60000);
+      return { text: T('visit'), kind: 'visit', keep: false, arts: [] };
+    }
+    if (h.t === 'friendly_spar_completed') {
+      const first = !firstS.has('spar'); firstS.set('spar', true);
+      return { text: T(first ? 'spar.first' : 'spar'), kind: 'social', keep: first, arts: [] };
+    }
+    if (h.t === 'desktop_battle_completed') {
+      const res = ['won', 'lost', 'draw'].includes(d.result) ? d.result : 'none';
+      return { text: T('battle.' + res), kind: 'social', keep: res !== 'none', arts: [] };
+    }
+    return null;
   }
   function summaryBits(s) {
     const n = { fish: 0, flowers: 0, towers: 0, drawings: 0, finds: 0 };
@@ -260,11 +304,25 @@
       if (h.t === 'discovery_found') for (const id of h.d.ids || []) if (!seenD.has(id) && info(id)) { seenD.add(id); }
       if (h.t === 'visit_started' && h.d.first) firsts.push({ what: 'visit', device: h.d.device || h.device, at: h.at });
     }
+    // 5.5 friends: from his social memories and the per-visit companions in each summary (peer keys and names only)
+    const friends = {};
+    const fr = (k, n, at) => { if (!k) return null; const f = (friends[k] = friends[k] || { key: k, name: n || 'a friend', first: at || 0, moments: 0, minutes: 0, acts: {} }); if (n) f.name = n; if (at && (!f.first || at < f.first)) f.first = at; return f; };
+    const social = {};
+    for (const h of m.highlights) {
+      if (!h.d || !h.d.peer || !SOCIAL.includes(h.t)) continue;
+      const f = fr(h.d.peer, h.d.pn, h.at); f.moments++;
+      if (h.t === 'social_activity_completed' && h.d.activity) f.acts[h.d.activity] = (f.acts[h.d.activity] || 0) + 1;
+    }
+    for (const v of m.visits) {
+      for (const [k, p] of Object.entries((v.sum && v.sum.p) || {})) { const f = fr(k, p[0], v.at); if (f) f.minutes += p[1] || 0; }
+      for (const [act, pair] of Object.entries((v.sum && v.sum.s) || {})) { const x = (social[act] = social[act] || { ok: 0, fail: 0 }); x.ok += pair[0] || 0; x.fail += pair[1] || 0; }
+    }
     const favourites = Object.entries(life).map(([a, x]) => [a, x.ok + x.fail]).filter(([a]) => a !== 'watching').sort((a, b) => b[1] - a[1]).slice(0, 3).map(([a, n]) => ({ activity: a, times: n }));
     const important = m.highlights.filter((h) => h.t === 'discovery_found' && (h.d.ids || []).some((id) => info(id) && (info(id).commonness === 'uncommon' || h.d.source === 'expedition')))
       .map((h) => ({ id: h.d.ids[0], at: h.at })).slice(-12);
     const since = Math.min(...m.visits.map((v) => v.at || Infinity), ...m.highlights.map((h) => h.at || Infinity));
     return { v: 1, lifetime: life, favourites, firsts: firsts.slice(0, 40), expeditions, rest: { nests, slept_s: slept, longest_s: longest },
+      friends: Object.values(friends).sort((a, b) => a.first - b.first), social,
       devices, important, since: Number.isFinite(since) ? since : null, discoveries: seenD.size };
   }
 
@@ -280,6 +338,6 @@
     return { id: best.d.ids[0], info: info(best.d.ids[0]), vs: best.d.vs || 0, more: hs.length - 1, count: hs.length };
   }
 
-  root.EyesChronicle = { model, entries, collection, memory, homecoming, tone, hash, duration, summaryBits, info };
+  root.EyesChronicle = { model, entries, collection, memory, homecoming, tone, hash, duration, summaryBits, info, SOCIAL };
   if (typeof module === 'object' && module.exports) module.exports = root.EyesChronicle;
 })(typeof window !== 'undefined' ? window : globalThis);

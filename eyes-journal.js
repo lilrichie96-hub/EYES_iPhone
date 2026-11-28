@@ -304,6 +304,15 @@
       sec3.append(l3, el('p', 'ej-small', 'Each computer also remembers its own favourite spots for him. That stays on the computer.'));
       body.append(sec3);
     }
+    // 5.5: friends he has spent time with in a Shared Backyard (names only, from his own memories)
+    if (mem.friends && mem.friends.length) {
+      const secF = el('div', 'ej-sec');
+      secF.append(el('h3', '', 'Friends'));
+      const lf = el('ul', 'ej-facts-list');
+      for (const f of mem.friends.slice(0, 12)) lf.append(li(f.name, 'met ' + fmtDate(f.first) + (f.moments > 1 ? ' · ' + f.moments + ' moments together' : '')));
+      secF.append(lf, el('p', 'ej-small', 'Other people\u2019s Eyes he has met. Each one remembers its own side.'));
+      body.append(secF);
+    }
     const firsts = mem.firsts.filter((f) => f.what === 'activity');
     if (firsts.length) {
       const sec4 = el('div', 'ej-sec');

@@ -689,13 +689,14 @@
   }
   function showRoamCode(box, found) {
     const target = EyesRoam.parseTarget(found.text);
+    const yard = EyesRoam.parseYard && EyesRoam.parseYard(found.text);          // 5.5 / iPhone 3.2: a Shared Backyard invitation
     V.result = { info: { kind: 'eyes-roam' }, text: found.text };
     box.replaceChildren();
     box.dataset.kind = 'text';
-    box.append(el('div', { class: 'vr-eyebrow', text: target ? 'EYES computer' : 'EYES pairing code' }));
-    box.append(el('div', { class: 'vr-text', text: target ? 'Aim Slingshot at this computer.' : 'Pair this computer with your Eye, for Slingshot.' }));
+    box.append(el('div', { class: 'vr-eyebrow', text: yard ? 'Shared Backyard' : target ? 'EYES computer' : 'EYES pairing code' }));
+    box.append(el('div', { class: 'vr-text', text: yard ? 'Ask to visit a friend’s computer for a while. It won’t be paired with this phone.' : target ? 'Aim Slingshot at this computer.' : 'Pair this computer with your Eye, for Slingshot.' }));
     const actions = el('div', { class: 'vision-actions' });
-    const use = el('button', { type: 'button', class: 'primary', text: target ? 'Aim here' : 'Pair' });
+    const use = el('button', { type: 'button', class: 'primary', text: yard ? 'Ask to visit' : target ? 'Aim here' : 'Pair' });
     const again = el('button', { type: 'button', class: '', text: 'Scan again' });
     use.addEventListener('click', () => {
       const text = found.text;

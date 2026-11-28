@@ -120,6 +120,83 @@
     "visit": {
       "first": ["Visited {device} for the first time.", "Arrived on {device} for the very first time."],
       "summary": ["Spent {duration} on {device}.", "Spent {duration} exploring {device}."]
+    },
+    "social": {
+      "met": [
+        "Met a new friend on {device}: {peer}.",
+        "Met {peer} on {device}. They looked each other over for a long time."
+      ],
+      "catch": [
+        "Played catch with {peer}.",
+        "Tossed a little ball of light back and forth with {peer}."
+      ],
+      "catch.first": [
+        "Played catch with a friend for the first time. {peer} caught it!"
+      ],
+      "chase": [
+        "Played chase with {peer}, then hid. {peer} found him anyway.",
+        "Chased {peer} around and got chased right back."
+      ],
+      "fishing": [
+        "Went fishing together with {peer}.",
+        "Sat by a pond of light with {peer} and fished side by side."
+      ],
+      "building": [
+        "Built a tower with {peer}, one stone each.",
+        "Built a tower of light together with {peer}."
+      ],
+      "building.failed": [
+        "Built a tower with {peer}. Neither will admit who knocked it over."
+      ],
+      "drawing": [
+        "Drew a picture of light together with {peer}.",
+        "Made a drawing with {peer}, half in each of their colours."
+      ],
+      "rest": [
+        "Fell asleep beside {peer}.",
+        "Napped next to {peer}. It was very quiet."
+      ],
+      "rest.old": [
+        "Fell asleep beside an old friend."
+      ],
+      "rest.watch": [
+        "Kept watch while {peer} napped."
+      ],
+      "expedition": [
+        "Found a little portal and explored it together with {peer}.",
+        "Went through a portal with {peer} and came back with {a}."
+      ],
+      "expedition.alone": [
+        "Went through a portal while {peer} waited outside, and came back with {a}."
+      ],
+      "expedition_waited": [
+        "Waited by a portal while {peer} explored it."
+      ],
+      "visit": [
+        "Spent {duration} with {peer} on {device}."
+      ],
+      "spar": [
+        "Had a friendly little sparring match with {peer}.",
+        "Sparred with {peer} just for fun. Nobody kept score."
+      ],
+      "spar.first": [
+        "Had his first friendly sparring match, with {peer}."
+      ],
+      "battle.won": [
+        "Won a battle against {peer} on {device}."
+      ],
+      "battle.lost": [
+        "Lost a battle to {peer} on {device}, and shook it off."
+      ],
+      "battle.draw": [
+        "Battled {peer} to a draw on {device}."
+      ],
+      "battle.none": [
+        "Started a battle with {peer} that never got finished."
+      ],
+      "failed": [
+        "Tried something new with {peer}. It didn't quite work out."
+      ]
     }
   },
   "empty": {
@@ -127,7 +204,8 @@
     "older":   "Nothing written yet. When he explores a computer, the moments worth keeping will gather here.",
     "collection": "Nothing collected yet. Fish he meets, flowers he grows and things he brings home will appear here.",
     "keepsakes": "Firsts and special moments will be kept here, however long ago they happened."
-  }
+  },
+  "socialLabels": {"catch": "Playing catch", "chase": "Chase and hide", "fishing": "Fishing together", "building": "Building together", "drawing": "Drawing together", "expedition": "Portal trips together", "rest": "Resting together", "spar": "Friendly sparring", "battle": "Battles"}
 }/*EYES-CATALOG-END*/;
   root.EYES_CATALOG = CATALOG;
   if (typeof module === 'object' && module.exports) module.exports = CATALOG;

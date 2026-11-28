@@ -101,7 +101,8 @@
   text-align: center; pointer-events: none;
 }
 .sl-away > button { pointer-events: auto; }
-.sl-away-where { margin: 0; font-size: 12px; letter-spacing: 0.16em; text-transform: uppercase; color: rgba(190, 225, 228, 0.8); }
+.sl-away-where { margin: 0; font-size: 12px; letter-spacing: 0.16em; text-transform: uppercase; color: rgba(190, 225, 228, 0.8);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
 .sl-away-note { margin: 4px 0 0; min-height: 1.2em; font-size: 12.5px; color: rgba(223, 239, 241, 0.6); line-height: 1.4; }
 .sl-recall { margin-top: 8px; width: auto; min-width: 160px; flex: none; }
 .sl-socket { position: fixed; border-radius: 50%; border: 0; background: transparent; padding: 0; }
@@ -112,3 +113,39 @@
 .sl-known { margin: 2px 0 8px; border-top: 1px solid rgba(223, 239, 241, 0.08); }
 .sl-known-row { display: flex; align-items: center; justify-content: space-between; min-height: 40px; border-bottom: 1px solid rgba(223, 239, 241, 0.08); }
 .sl-known-row .sl-link { margin: 0; }
+
+/* 5.5 Shared Backyard: a friend's computer is visibly a temporary destination, never one of your own */
+.sl-links { display: flex; flex-wrap: wrap; justify-content: center; gap: 2px 14px; }
+.sl-links .sl-link { margin: 6px 0 0; }
+.sl-chip-yard { border-style: dashed; }
+.sl-chip-tag { font-size: 11px; letter-spacing: 0.04em; color: rgba(242, 214, 170, 0.9); white-space: nowrap; }
+.sl-opt { display: flex; align-items: center; gap: 10px; margin: 8px 0; font-size: 14px; color: rgba(223, 239, 241, 0.85); }
+.sl-opt input { width: 20px; height: 20px; accent-color: rgb(110, 196, 204); }
+/* 5.5 music overlap: beside the Eye when there is no room below the song lines */
+.sl-away.sl-away-side { transform: none; text-align: left; }
+.sl-away.sl-away-side .sl-recall { margin-left: 0; }
+.sl-away.sl-away-side .sl-journal { margin-left: 0; }
+.sl-away.sl-away-music .sl-away-note:empty { display: none; }
+/* 5.5 desktop battles, phone side (eyes-yard-battle.js): inside the away card, never covering Call him home */
+.yb-card { margin: 8px 0 2px; pointer-events: auto; }
+.yb-card .sl-link { margin: 2px auto 0; }
+.yb-title { margin: 6px 0 2px; font-size: 14px; font-weight: 600; color: #e9fbfa; }
+.yb-line { margin: 2px 0; font-size: 12px; color: rgba(223, 239, 241, 0.7); line-height: 1.35; }
+.yb-row, .yb-moves { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin: 6px 0; }
+.sl-away-side .yb-row, .sl-away-side .yb-moves { justify-content: flex-start; }
+.yb-moves .sl-btn { min-width: 0; flex: 1 1 40%; min-height: 40px; font-size: 13px; }
+.yb-hp { position: relative; height: 16px; margin: 4px 0; border-radius: 8px; background: rgba(255, 255, 255, 0.08); overflow: hidden; font-size: 11px; line-height: 16px; text-align: left; }
+.yb-hp i { position: absolute; left: 0; top: 0; bottom: 0; background: rgba(110, 196, 204, 0.55); border-radius: 8px; }
+.yb-hp span { position: relative; padding-left: 8px; color: #e9fbfa; }
+.sl-away.sl-away-split { display: flex; justify-content: center; align-items: center; flex-wrap: wrap; gap: 4px 14px; }
+.sl-away.sl-away-split .sl-recall { margin-top: 0; min-height: 40px; }
+.sl-away.sl-away-split .sl-journal { margin: 0; }
+.sl-away-cap { pointer-events: none; }
+.sl-away-cap .yb-card { pointer-events: auto; }
+.sl-away.sl-away-panel { padding: 10px 14px 12px; border-radius: 18px; background: rgba(4, 12, 15, 0.86); border: 1px solid rgba(150, 225, 230, 0.18); overflow-y: auto; pointer-events: auto; }
+.sl-away.sl-away-panel .sl-away-note:empty { display: none; }
+.sl-away.sl-away-panel .sl-recall { margin-top: 4px; min-height: 40px; }
+.sl-away.sl-away-panel .sl-journal { margin-top: 2px; padding: 4px 8px; }
+.yb-moves { flex-wrap: nowrap; }
+.yb-moves .sl-btn { flex: 1 1 0; padding: 0 6px; min-height: 40px; }
+.sl-away.sl-away-panel .sl-socket { display: none; }
