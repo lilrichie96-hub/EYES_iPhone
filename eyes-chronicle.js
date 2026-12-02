@@ -106,7 +106,7 @@
       const n0 = archive.n || [0, 0, 0], n1 = tot.n || [0, 0, 0];
       archive = { a, d, n: [n0[0] + n1[0], n0[1] + n1[1], Math.max(n0[2], n1[2])], x: (archive.x || 0) + (tot.x || 0) };
     } else if (tot) archive = tot;
-    return { visits, highlights: hl, archive };
+    return { visits, highlights: hl, archive, lifeEvents:Array.isArray(tree.lifeEvents)?tree.lifeEvents:[] };
   }
 
   // ------------------------------------------------------------------ the journal
@@ -184,6 +184,13 @@
       const bits = summaryBits(s);
       const t = fill(pick(J.visit.summary, v.tid, tn), { duration: duration(s.l - s.f), device: v.name });
       out.push({ id: 'visit:' + v.tid, at: s.l, kind: 'visit', text: t + (bits.length ? ' ' + cap(bits.join(', ')) + '.' : ''), keepsake: false, cat: null, arts: [], tid: v.tid, dev: v.dev, device: v.name, summary: true });
+    }
+    // Portable phone-only experiences share this journal. Desktop-derived life
+    // rewards already have their original entry; keep that richer wording once.
+    const existing=new Set(out.map(e=>e.at+'|'+e.text));
+    for(const e of m.lifeEvents||[])if(e&&typeof e.id==='string'&&typeof e.text==='string'&&Number.isFinite(e.at)&&!existing.has(e.at+'|'+e.text)){
+      if(!['play','explore','social','spar','rest','discovery'].includes(e.kind))continue;
+      out.push({id:'life:'+e.id,at:e.at,kind:e.kind==='spar'?'social':e.kind,text:e.text,keepsake:false,cat:null,arts:[],vs:0,tid:null,dev:null,device:'home'});existing.add(e.at+'|'+e.text);
     }
     out.sort((a, b) => b.at - a.at || (a.id < b.id ? 1 : -1));
     return out;

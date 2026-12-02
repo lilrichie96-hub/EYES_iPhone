@@ -50,6 +50,7 @@
     for (let attempt = 0; attempt < 3; attempt++) {
       const url = fb().project + '/freeRoamV1/' + path + '.json?auth=' + enc(user.token);
       const headers = {};
+      if (opts.strictCAS && etagBlocked) throw err('Conditional connection cleanup is unavailable in this browser. Try again when connected.', 'offline');
       const tagged = !etagBlocked && (opts.etag || opts.ifMatch);
       if (body !== undefined) headers['Content-Type'] = 'application/json';
       if (tagged && opts.etag) headers['X-Firebase-ETag'] = 'true';
@@ -61,7 +62,7 @@
         res = await fetch(url, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), cache: 'no-store', signal: ctl.signal });
       } catch (e) {
         clearTimeout(timer);
-        if (tagged && navigator.onLine !== false && e && e.name !== 'AbortError') { etagBlocked = true; continue; }
+        if (tagged && !opts.strictCAS && navigator.onLine !== false && e && e.name !== 'AbortError') { etagBlocked = true; continue; }
         throw err(navigator.onLine === false ? 'You are offline' : 'Network problem', 'offline');
       } finally { clearTimeout(timer); }
       let data = null;
@@ -156,12 +157,20 @@
     if (!refresh) return local().devices || {};
     const { data } = await call('GET', 'dev/' + me.uid);
     const out = {};
-    for (const [id, v] of Object.entries(data || {})) out[id] = { name: cleanName(v && v.name) || 'Computer', at: v && v.at };
+    for (const [id, v] of Object.entries(data || {})) out[id] = { name: (local().deviceLabels || {})[id] || cleanName(v && v.name) || 'Computer', at: v && v.at };
     save({ devices: out });
+    if (root.EYES_SHARED_WORLD_CLOUD_READY || Object.values(local().yards || {}).some(y => y.remembered)) await refreshYards();
     return out;
+  }
+  function renameComputer(device, name) {
+    const label = cleanName(name);if (!label || !(local().devices || {})[device]) throw err('Choose a saved computer and a name.', 'name');
+    const deviceLabels = {...local().deviceLabels, [device]:label}, computers = {...local().devices};computers[device] = {...computers[device],name:label};
+    save({deviceLabels,devices:computers});
+    if (local().deviceLabels?.[device] !== label) throw err('This phone could not save that name.', 'storage');
   }
   async function unpair(device) {
     const me = await session();
+    if(root.EyesLife?.enabled?.())await root.EyesLife.prepareDetach(device);
     await call('DELETE', 'dev/' + me.uid + '/' + device);
     const devs = Object.assign({}, local().devices); delete devs[device];
     save({ devices: devs });
@@ -187,7 +196,12 @@
   }
   async function ensureRecord() {
     const s = await read();
-    if (s.rec) return s;
+    if (s.rec) {
+      if(s.rec.creatureId===creatureId())return s;
+      if(s.rec.activeDeviceId!==s.me)throw err('Call the visiting Eye home before changing creatures.','away');
+      const next={...s.rec,creatureId:creatureId(),generation:s.rec.generation+1,transferId:rid(20),sourceDeviceId:s.me,destinationDeviceId:s.me,leaseExpiresAt:0,lastUpdatedAt:{'.sv':'timestamp'},appearanceVersion:look().av};
+      const updated=await call('PUT','roam/'+s.me,next,{ifMatch:s.etag});return {rec:updated.data,etag:updated.etag,me:s.me};
+    }
     const L = look();
     const rec = { creatureId: creatureId(), ownerUid: s.me, activeDeviceId: s.me, generation: 1, transferId: rid(20), phase: 'home',
       sourceDeviceId: s.me, destinationDeviceId: s.me, leaseExpiresAt: 0, lastUpdatedAt: { '.sv': 'timestamp' }, appearanceVersion: L.av };
@@ -220,6 +234,7 @@
   // ---------------------------------------------------------------- launch
   // prepare(): makes the request so the computer can get ready while the user is still pulling.
   async function prepare(device) {
+    await renewRemembered(device);
     await heartbeat().catch(() => {});
     let s = await ensureRecord();
     if (s.rec.activeDeviceId !== s.me) throw err('He is already away', 'away');
@@ -251,8 +266,11 @@
     if (!s.rec || s.rec.activeDeviceId !== s.me || s.rec.generation !== P.eg) throw err('Something changed; try again', 'conflict');
     const rec = Object.assign({}, s.rec, { activeDeviceId: P.device, generation: P.eg + 1, transferId: P.tid, phase: 'away',
       sourceDeviceId: s.me, destinationDeviceId: P.device, leaseExpiresAt: now() + LEASE_MS, lastUpdatedAt: { '.sv': 'timestamp' }, appearanceVersion: local().av || 0 });
-    const sent = Date.now();
-    const r = await call('PUT', 'roam/' + s.me, rec, { ifMatch: s.etag });
+    if(root.EyesLife?.enabled?.())await root.EyesLife.trackVisit(P.tid,P.device,P.eg);
+    const sent = Date.now();let r;
+    try{r=await call('PUT', 'roam/' + s.me, rec, { ifMatch: s.etag });}
+    catch(error){if(error.code==='conflict')await root.EyesLife?.visitResult?.(P.tid,'cancelled').catch(()=>{});throw error;}
+    await root.EyesLife?.visitResult?.(P.tid,'committed').catch(()=>{});
     learn(r.data && r.data.lastUpdatedAt, sent);
     save({ away: { device: P.device, gen: P.eg + 1, lease: r.data.leaseExpiresAt, tid: P.tid }, pending: null, lastVisit: { tid: P.tid, device: P.device } });
     call('DELETE', 'req/' + s.me + '/' + P.tid).catch(() => {});
@@ -343,6 +361,7 @@
     const L = look();
     const D = root.HavenDNA, n = D && D.dna && D.dna() ? cleanName(D.dna().name).slice(0, 24) : '';
     const claim = { uid: me.uid, name: phoneName(), cn: n || 'Eye', at: { '.sv': 'timestamp' }, skin: L.skin, sp: !(prefs && prefs.spar === false), bt: !(prefs && prefs.battle === false) };
+    if (prefs && prefs.remember) claim.rm = true; // host sees and approves the durable scope before trust creation
     if (L.p && L.p.length <= 4000) claim.p = L.p;
     await call('PUT', 'yinv/' + info.iid + '/claim', claim);
     return true;
@@ -363,28 +382,94 @@
     }
     return 'expired';
   }
-  async function yardGrant(info) {
+  async function yardGrant(info, prefs) {
+    await retryRevocations();
+    if ((local().revoking || {})[info.device]) throw err('Finish removing the previous connection before pairing again.', 'pending');
     const me = await session();
     const exp = now() + GRANT_MS;
+    let remembered = false;
+    if (prefs && prefs.remember) {
+      // Separate durable HOSTING trust: this never creates a dev registration or ownership entry.
+      await call('PUT', 'ytrust/' + me.uid + '/' + info.device, {inv:info.iid,name:info.name.slice(0,32),at:{'.sv':'timestamp'}});
+      remembered = true;
+    }
     const r = await call('PUT', 'guest/' + me.uid + '/' + info.device, { inv: info.iid, name: info.name.slice(0, 32), exp, at: { '.sv': 'timestamp' } });
     const yards = Object.assign({}, local().yards);
-    yards[info.device] = { name: info.name, exp: (r.data && r.data.exp) || exp, at: Date.now() };
+    yards[info.device] = { name: info.name, inv:info.iid, remembered, exp: (r.data && r.data.exp) || exp, at: Date.now() };
     save({ yards });
     return yards[info.device];
   }
+  async function renewRemembered(device) {
+    if ((local().revoking || {})[device]) throw err('This connection is being removed.', 'revoked');
+    const y=(local().yards||{})[device];if(!y?.remembered)return;
+    const me=await session();
+    const t=(await call('GET','ytrust/'+me.uid+'/'+device)).data;
+    if(!t||t.inv!==y.inv)throw err('This desktop connection was revoked. Pair again.','revoked');
+    const exp=now()+GRANT_MS;
+    await call('PUT','guest/'+me.uid+'/'+device,{inv:t.inv,name:t.name,exp,at:{'.sv':'timestamp'}});
+    await call('PUT','ydoor/'+device+'/'+me.uid,{at:{'.sv':'timestamp'}});
+    const all=Object.assign({},local().yards);all[device]={...y,name:t.name,exp};save({yards:all});
+  }
+  async function renameYard(device,name) {
+    const me=await session(),n=cleanName(name).slice(0,32);if(!n)throw err('Name required','name');
+    await call('PUT','ytrust/'+me.uid+'/'+device+'/name',n);
+    const all=Object.assign({},local().yards);if(all[device])all[device].name=n;save({yards:all});
+  }
   function yards() {
     const out = {}, t = now();
-    for (const [id, y] of Object.entries(local().yards || {})) if (y && y.exp > t) out[id] = y;
+    for (const [id, y] of Object.entries(local().yards || {})) if (y && (y.remembered || y.exp > t)) out[id] = y;
     return out;
+  }
+  async function refreshYards() {
+    await retryRevocations();
+    const me = await session(), trusts = (await call('GET','ytrust/'+me.uid)).data || {}, all = {...local().yards};
+    for (const [id,y] of Object.entries(all)) if (y.remembered && !trusts[id]) delete all[id];
+    for (const [id,t] of Object.entries(trusts)) {
+      if (!t || typeof t.inv !== 'string' || (local().revoking || {})[id]) continue;
+      all[id] = {...all[id],name:cleanName(t.name) || 'Desktop',inv:t.inv,remembered:true,exp:all[id]?.exp || 0,at:t.at};
+    }
+    save({yards:all});return yards();
+  }
+  function saveRevocations(revoking, yards) {
+    save({revoking,yards});
+    if (JSON.stringify(local().revoking) !== JSON.stringify(revoking)) throw err('This phone cannot save connection changes. Free some storage and try again.', 'storage');
+  }
+  let revocationPass = null;
+  function retryRevocations() {
+    if (revocationPass) return revocationPass;
+    revocationPass = (async () => {
+      const jobs = {...local().revoking};if (!Object.keys(jobs).length) return;
+      const me = await session();
+      for (const [device,job] of Object.entries(jobs)) {
+        try {
+          for (const branch of ['ytrust','guest']) {
+            const path = branch+'/'+me.uid+'/'+device;
+            const result = await call('GET',path,undefined,{etag:true,strictCAS:true});
+            if (!result.data || result.data.inv !== job.inv) continue;
+            if (!result.etag) throw err('The server did not supply a conditional cleanup token.', 'offline');
+            await call('DELETE',path,undefined,{ifMatch:result.etag,strictCAS:true});
+          }
+          const pending = {...local().revoking};
+          if (pending[device]?.inv === job.inv) { delete pending[device];saveRevocations(pending,local().yards || {}); }
+        } catch (error) { if (error.code === 'storage') throw error; }
+      }
+    })().finally(() => {revocationPass = null;});return revocationPass;
   }
   // leave a backyard for good: he must be home first; the grant goes away at once
   async function yardRevoke(device) {
-    const me = await session();
-    const away = local().away;
-    if (away && away.device === device) throw err('He’s visiting there right now. Call him home first.', 'away');
-    await call('DELETE', 'guest/' + me.uid + '/' + device);
+    const current = await where();
+    if (!current.home && current.device === device) throw err('He’s visiting there right now. Call him home first.', 'away');
+    let target = (local().yards || {})[device];if (!target) return {pending:!!local().revoking?.[device]};
+    if (!target.inv) {
+      const me = await session(), grant = (await call('GET','guest/'+me.uid+'/'+device)).data;
+      target = {...target,inv:grant?.inv};
+      if (!target.inv) { const y = {...local().yards};delete y[device];save({yards:y});return {pending:false}; }
+    }
+    const revoking = {...local().revoking,[device]:{inv:target.inv}};
     const y = Object.assign({}, local().yards); delete y[device];
-    save({ yards: y });
+    saveRevocations(revoking,y);
+    await retryRevocations();
+    return {pending:!!local().revoking?.[device]};
   }
   const isYard = (device) => !!(local().yards || {})[device];
 
@@ -397,7 +482,7 @@
   root.EyesRoam = {
     QR_PREFIX, parseCode, parseTarget,
     isCode: (t) => { const s = String(t || '').trim().toUpperCase(); return (s.startsWith(QR_PREFIX) && (!!parseCode(t) || !!parseTarget(t))) || (s.startsWith(YARD_PREFIX) && !!parseYard(t)); },
-    YARD_PREFIX, parseYard, yardInspect, yardClaim, yardAwait, yardGrant, yards, yardRevoke, isYard,
+    renewRemembered, renameYard, renameComputer, refreshYards, retryRevocations, YARD_PREFIX, parseYard, yardInspect, yardClaim, yardAwait, yardGrant, yards, yardRevoke, isYard,
     yardCall: (method, path, body) => call(method, path, body, { timeout: 8000 }).then((r) => r.data),      // 5.5: desktop battles (eyes-yard-battle.js)
     me: () => session().then((u) => u.uid),
     inspect, pair, devices, unpair, presence, heartbeat,

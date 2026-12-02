@@ -200,6 +200,7 @@
 
   function paint(ctx, id, o) {
     const I = (CAT().discoveries || {})[id];
+    if (I?.world && root.EyesWorldArt) { const v=Object.assign({x:0,y:0,r:20,t:0},o); root.EyesWorldArt.paint(ctx,I.world,v.x,v.y,v.r,(v.t||0)*1000,!!v.still); return true; }
     if (!I || !ART[I.art]) return false;
     o = Object.assign({ x: 0, y: 0, r: 20, vs: 0, t: 0, alpha: 1 }, o || {});
     if (o.still) o.t = 0;

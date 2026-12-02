@@ -2,9 +2,24 @@
    Anonymous device credentials stay on this installation, outside Eye Passport. */
 (function (root) {
   'use strict';
-  const project = 'https://eyes-b0d38-default-rtdb.firebaseio.com';
-  const apiKey = 'AIzaSyAqtB_vn3lnqgZjhje1a7y-KwQX0jXAyLg';
-  const credentialKey = 'fray.firebase.auth.v1';
+  const build=root.EyesBuild;if(!build)throw Error('EYES build configuration is missing; connection stopped safely.');
+  const isolated=build.isolated===true;
+  let origin='';
+  if(isolated){
+    const url=new URL(build.serviceOrigin);
+    if((url.protocol!=='https:'&&!(url.protocol==='http:'&&['127.0.0.1','localhost'].includes(url.hostname))) || url.origin!==build.serviceOrigin || (location.protocol!=='file:'&&url.origin!==location.origin)) throw Error('Invalid isolated EYES service origin');
+    origin=url.origin;
+    root.EYES_SHARED_WORLD_CLOUD_READY=true;root.EYES_RESONANCE_CLOUD_READY=true;
+    root.EYES_LIFE_CLOUD_READY=build.portableLife===true;
+  }
+  // Production feature gates: the release must be installed only after the matching rules are published.
+  if(!isolated && build.sharedWorld===true){
+    root.EYES_SHARED_WORLD_CLOUD_READY=true;root.EYES_RESONANCE_CLOUD_READY=true;
+    root.EYES_LIFE_CLOUD_READY=build.portableLife===true;
+  }
+  const project = isolated ? origin+'/_eyes/db' : 'https://eyes-b0d38-default-rtdb.firebaseio.com';
+  const apiKey = isolated ? 'demo-eyes-world' : 'AIzaSyAqtB_vn3lnqgZjhje1a7y-KwQX0jXAyLg';
+  const credentialKey = isolated ? 'fray.firebase.auth.demo.v1' : 'fray.firebase.auth.v1';
   let identity = null, pendingAuth = null;
   const error = (message, status) => Object.assign(new Error(message), { status });
 
@@ -24,7 +39,7 @@
 
   async function authenticate() {
     const saved = localStorage.getItem(credentialKey);
-    const url = saved ? 'https://securetoken.googleapis.com/v1/token' :
+    const url = isolated ? origin+(saved ? '/_eyes/auth/refresh' : '/_eyes/auth/signup') : saved ? 'https://securetoken.googleapis.com/v1/token' :
       'https://identitytoolkit.googleapis.com/v1/accounts:signUp';
     const form = saved ? new URLSearchParams({ grant_type: 'refresh_token', refresh_token: saved }).toString() :
       JSON.stringify({ returnSecureToken: true });

@@ -79,6 +79,7 @@
 
   // the journal's data: cached instantly, refreshed when it's stale and we're online
   function cached() {
+    const portable=root.EyesLife?.cachedTree?.();if(portable)return portable;
     const s = local();
     return s.cid === creatureId() ? (s.tree || {}) : {};
   }
@@ -86,7 +87,7 @@
     opts = opts || {};
     const s = local(), cid = creatureId();
     let tree = s.cid === cid ? (s.tree || {}) : {};
-    if (!opts.force && s.cid === cid && s.at && Date.now() - s.at < STALE_MS) { stats.cached++; return tree; }
+    if (!opts.force && s.cid === cid && s.at && Date.now() - s.at < STALE_MS) { stats.cached++; return cached(); }
     stats.loads++;
     const b = await base();
     const cus = (await call('GET', b + '/cus', undefined, 8000)) || {};
@@ -109,6 +110,10 @@
     }
     tree = trim(tree);
     save({ cid, at: Date.now(), tree, read });
+    if(root.EyesLife?.enabled?.()){
+      await root.EyesLife.sync({legacy:true});
+      return root.EyesLife.cachedTree()||tree;
+    }
     return tree;
   }
 
@@ -139,7 +144,10 @@
           tree = Object.assign({}, tree, { dv: Object.assign({}, tree.dv, { [tid]: d }) });
           save({ cid, tree: trim(tree), at: 0 });          // at:0 -> the journal refreshes receipts next time
           const h = C ? C.homecoming(tree, tid) : null;
-          if (h || i === tries - 1) return h;
+          if (h || i === tries - 1) {
+            if(root.EyesLife?.enabled?.())root.EyesLife.sync({legacy:true}).catch(()=>{});
+            return h;
+          }
         }
       } catch (e) { if (e.code === 'offline' || e.code === 'denied') return null; }
       if (i < tries - 1) await sleep(opts.wait || 3500);    // the computer flushes while it plays its departure
@@ -158,6 +166,9 @@
 
   // keep the cloud bounded: fold very old visits into lifetime totals and archive their keepsakes, then prune
   async function compact(now) {
+    // The portable view merges owners and uses opaque visit ids. It must never
+    // be fed to the old owner-scoped pruning writer. Keep all original rows.
+    if(root.EyesLife?.enabled?.())return {pruned:0,portable:true,originalRowsPreserved:true};
     const C = root.EyesChronicle;
     if (!C) return { pruned: 0 };
     now = now || Date.now();
@@ -187,5 +198,6 @@
     return { pruned: old.length };
   }
 
-  root.EyesExperience = { load, cached, custody, homecoming, unseen, markSeen, compact, creatureId, ckey, stats: () => Object.assign({}, stats), _trim: trim };
+  root.EyesExperience = { load, cached, custody, homecoming, unseen, markSeen, compact, creatureId, ckey, stats: () => Object.assign({}, stats), _trim: trim,
+    exportComplete:()=>root.EyesLife.exportLegacy(true) };
 })(window);

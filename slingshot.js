@@ -188,9 +188,9 @@
       const yard = !!S.devices[id].yard;          // 5.5: a temporary Shared Backyard, never one of your own computers
       const until = yard ? new Date(Date.now() + Math.max(0, S.devices[id].exp - R().now())).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
       const chip = el('button', { type: 'button', class: 'sl-chip' + (id === S.target ? ' on' : '') + (yard ? ' sl-chip-yard' : ''), role: 'radio', 'aria-checked': String(id === S.target), 'data-state': state,
-        'aria-label': S.devices[id].name + (yard ? ', Shared Backyard until ' + until : '') },
+        'aria-label': S.devices[id].name + (yard ? S.devices[id].remembered ? ', remembered shared desktop' : ', Shared Backyard until ' + until : '') },
         el('span', { class: 'sl-dot', 'aria-hidden': 'true' }), el('span', { class: 'sl-chip-name', text: S.devices[id].name }),
-        yard ? el('span', { class: 'sl-chip-tag', text: 'backyard · until ' + until }) : '',
+        yard ? el('span', { class: 'sl-chip-tag', text: S.devices[id].remembered ? 'remembered desktop' : 'backyard · until ' + until }) : '',
         el('span', { class: 'sl-chip-state', text: { ready: 'ready', online: 'awake', offline: 'not running', checking: '…' }[state] }));
       chip.addEventListener('click', (ev) => { ev.stopPropagation(); select(id); });
       box.append(chip);
@@ -239,6 +239,7 @@
     const id = S.target;
     if (!id) return;
     try {
+      if (S.devices[id]?.remembered && R().renewRemembered) await R().renewRemembered(id);
       const p = await R().presence(id);
       S.presence[id] = p;
       renderTargets();
@@ -248,7 +249,7 @@
   // 5.5: your own computers, then the Shared Backyards you may currently visit (temporary, marked as such)
   function withYards(devs) {
     const out = Object.assign({}, devs);
-    try { for (const [id, y] of Object.entries(R().yards ? R().yards() : {})) if (!out[id]) out[id] = { name: y.name, yard: true, exp: y.exp }; } catch (e) {}
+    try { for (const [id, y] of Object.entries(R().yards ? R().yards() : {})) if (!out[id]) out[id] = { name: y.name, yard: true, exp: y.exp, remembered:y.remembered }; } catch (e) {}
     return out;
   }
   function deviceName(id) {
@@ -499,6 +500,7 @@
     pairStep(code ? 'checking' : (step || 'intro'), code);
   }
   function pairStep(step, data) {
+    S.pairView = (S.pairView || 0) + 1;
     const body = S.el.querySelector('.sl-pair-body'), acts = S.el.querySelector('.sl-pair-actions');
     body.replaceChildren(); acts.replaceChildren();
     const btn = (label, cls, fn) => { const b = el('button', { type: 'button', class: 'sl-btn ' + (cls || ''), text: label }); b.addEventListener('click', (e) => { e.stopPropagation(); fn(); }); acts.append(b); return b; };
@@ -507,17 +509,14 @@
     if (/^yard/.test(step)) { focus = yardStep(step, data, body, btn); if (focus && S.api && S.api.keyboard()) setTimeout(() => focus.focus({ preventScroll: true }), 30); return; }
     if (step === 'intro') {
       body.append(el('p', { text: 'On the computer, start the EYES companion and choose “Pair with phone”. It shows a code.' }));
-      const ids = Object.keys(S.devices);
+      const ids = Object.keys(S.devices).filter(id => !S.devices[id].yard);
       if (ids.length) {
         const list = el('div', { class: 'sl-known', role: 'list', 'aria-label': 'Paired computers' });
         for (const id of ids) {
-          const forget = el('button', { type: 'button', class: 'sl-link', 'aria-label': 'Forget ' + S.devices[id].name, text: 'Forget' });
+          const forget = el('button', { type: 'button', class: 'sl-link', 'aria-label': 'Manage ' + S.devices[id].name, text: 'Manage' });
           forget.addEventListener('click', async (e) => {
             e.stopPropagation();
-            const away = R().cached().away;
-            if (away && away.device === id) { say('He’s on that computer right now. Call him home first.', true); return; }
-            try { await R().unpair(id); delete S.devices[id]; if (S.target === id) S.target = null; pairStep('intro'); say('Forgot ' + forget.getAttribute('aria-label').slice(7) + '.'); }
-            catch (err) { say(err.code === 'offline' ? 'You’re offline.' : 'Couldn’t forget it. Try again.'); }
+            pairStep('computer-manage', {id,name:S.devices[id].name});
           });
           list.append(el('div', { class: 'sl-known-row', role: 'listitem' }, el('span', { text: S.devices[id].name }), forget));
         }
@@ -527,6 +526,8 @@
       const t = btn('Type the code', focus ? '' : 'primary', () => pairStep('type'));
       focus = focus || t;
       btn('Back', '', backToMain);
+    } else if (step === 'computer-manage' || step === 'computer-forget') {
+      focus = connectionStep(step,data,body,btn,false);
     } else if (step === 'type') {
       const input = el('input', { type: 'text', class: 'sl-input', inputmode: 'text', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', 'aria-label': 'Pairing code', placeholder: 'xxxx xxxx xxxx …' });
       body.append(el('p', { text: 'Type the code shown under the QR on the computer (spaces don’t matter).' }), input);
@@ -564,29 +565,61 @@
     refreshDevices();
   }
   // ---------------------------------------------------------------- 5.5 Shared Backyard: asking to visit
+  function connectionStep(step, data, body, btn, yard) {
+    const view = S.pairView, active = () => S.state === 'PAIRING' && S.pairView === view;
+    const back = () => pairStep(yard ? 'yard-intro' : 'intro');
+    if (step.endsWith('forget')) {
+      body.append(el('p',{text:'Forget “'+data.name+'”?' }),el('p',{class:'sl-small',text:'Call him home first if he is there. His identity and memories stay with him. Visiting again requires a new invitation and approval.'}));
+      btn('Forget connection','primary',async () => {
+        try {
+          const current = await R().where();
+          if (!active()) return;
+          if (!current.home && current.device === data.id) throw Object.assign(new Error('Call him home before forgetting this computer.'),{code:'away'});
+          const result = yard ? await R().yardRevoke(data.id) : await R().unpair(data.id);
+          delete S.devices[data.id];if (S.target === data.id) S.target = null;
+          if (!active()) return;
+          back();say(result?.pending ? 'Forgotten here. Remote removal is saved and will retry when connected.' : 'Connection forgotten.');
+        } catch (error) { say(error.code === 'offline' ? 'Connect to check that he is safely home, then try again.' : error.message || 'Could not forget it.',true); }
+      });
+      return btn('Cancel','',back);
+    }
+    body.append(el('p',{text:'Manage “'+data.name+'”'}));
+    const input = el('input',{class:'sl-input',type:'text',maxlength:'32','aria-label':'Desktop name',value:data.name});
+    body.append(input,el('p',{class:'sl-small',text:yard ? 'This changes the destination label. It never changes your creature’s name or ownership.' : 'This name is remembered on this phone.'}));
+    const save = btn('Save name','primary',async () => {
+      save.disabled = true;
+      try { if (yard) await R().renameYard(data.id,input.value);else R().renameComputer(data.id,input.value);if (active()) { back();say('Name saved.'); } }
+      catch (error) { say(error.message || 'Could not save the name.',true); }
+      finally { save.disabled = false; }
+    });
+    btn('Forget connection…','',() => pairStep(yard ? 'yard-forget' : 'computer-forget',data));
+    btn('Back','',back);return input;
+  }
   function yardStep(step, data, body, btn) {
     let focus = null;
     if (step === 'yard-intro') {
       body.append(el('p', { text: 'A friend can let him visit their computer for a while. On their computer: EYES → Shared Backyard → Open. It shows an invitation.' }),
-        el('p', { class: 'sl-small', text: 'A visit isn’t a pairing: their computer can host him only, can’t see his journal, and the permission ends by itself. You can call him home any time.' }));
+        el('p', { class: 'sl-small', text: 'Your phone keeps ownership and can call him home any time. Temporary permissions expire; a remembered desktop can welcome him again while its backyard is open.' }));
       const ys = R().yards ? R().yards() : {};
       if (Object.keys(ys).length) {
         const list = el('div', { class: 'sl-known', role: 'list', 'aria-label': 'Backyards he may visit' });
         for (const [id, y] of Object.entries(ys)) {
-          const leave = el('button', { type: 'button', class: 'sl-link', 'aria-label': 'Leave ' + y.name, text: 'Leave' });
+          const leave = el('button', { type: 'button', class: 'sl-link', 'aria-label': 'Manage ' + y.name, text: 'Manage' });
           leave.addEventListener('click', async (e) => {
             e.stopPropagation();
-            try { await R().yardRevoke(id); if (S.target === id) S.target = null; delete S.devices[id]; say('He won’t visit ' + y.name + ' again unless they invite him.'); pairStep('yard-intro'); }
-            catch (err) { say(err.code === 'away' ? err.message : err.code === 'offline' ? 'You’re offline.' : 'Couldn’t leave it. Try again.', true); }
+            pairStep(y.remembered ? 'yard-manage' : 'yard-forget',{id,name:y.name});
           });
-          list.append(el('div', { class: 'sl-known-row', role: 'listitem' }, el('span', { text: y.name + ' · until ' + new Date(Date.now() + y.exp - R().now()).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) }), leave));
+          list.append(el('div', { class: 'sl-known-row', role: 'listitem' }, el('span', { text: y.name + (y.remembered ? ' · remembered desktop' : ' · temporary visit') }), leave));
         }
         body.append(list);
       }
+      if (Object.keys(R().cached().revoking || {}).length) body.append(el('p',{class:'sl-small',text:'A connection removal is saved on this phone. It retries when Slingshot reconnects.'}));
       if (root.EyesAbility && EyesAbility.order().includes('vision')) focus = btn('Scan with Vision', 'primary', () => aimWithCamera(true));
       const t = btn('Type the code', focus ? '' : 'primary', () => pairStep('yard-type'));
       focus = focus || t;
       btn('Back', '', backToMain);
+    } else if (step === 'yard-manage' || step === 'yard-forget') {
+      focus = connectionStep(step,data,body,btn,true);
     } else if (step === 'yard-type') {
       const input = el('input', { type: 'text', class: 'sl-input', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', 'aria-label': 'Invitation code', placeholder: 'Y xxxx xxxx …' });
       body.append(el('p', { text: 'Type the invitation code shown on your friend’s computer (it starts with Y; spaces don’t matter).' }), input);
@@ -597,11 +630,11 @@
       focus = input;
     } else if (step === 'yard-confirm') {
       const info = data;
-      const prefs = { spar: true, battle: true };
+      const prefs = { spar: true, battle: true, remember: !!root.EYES_SHARED_WORLD_CLOUD_READY };
       const opt = (label, key) => { const l = el('label', { class: 'sl-opt' }); const c = el('input', { type: 'checkbox' }); c.checked = true; c.addEventListener('change', () => { prefs[key] = c.checked; }); l.append(c, el('span', { text: label })); return l; };
       body.append(el('p', { text: 'Visit “' + info.name + '”?' }),
         el('p', { class: 'sl-small', text: 'Its owner approves on their computer. If they say yes, he can visit there for up to 6 hours. Your other computers stay as they are.' }),
-        opt('He may play-spar with other Eyes there', 'spar'), opt('I may be invited to battles there', 'battle'));
+        ...(root.EYES_SHARED_WORLD_CLOUD_READY ? [opt('Remember this desktop for future visits', 'remember')] : []), opt('He may play-spar with other Eyes there', 'spar'), opt('I may be invited to battles there', 'battle'));
       focus = btn('Ask to visit', 'primary', () => doYard(info, prefs));
       btn('Cancel', '', backToMain);
     } else if (step === 'yard-waiting') {
@@ -609,8 +642,8 @@
       btn('Cancel', '', () => { if (S.pairAbort) S.pairAbort.abort(); backToMain(); });
     } else if (step === 'yard-done') {
       const until = new Date(Date.now() + data.exp - R().now()).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-      body.append(el('p', { text: 'He may visit “' + data.name + '” until ' + until + '. Pull him back and let go to send him there.' }),
-        el('p', { class: 'sl-small', text: 'Call him home whenever you like. To end the permission early: Visit a Shared Backyard → Leave.' }));
+      body.append(el('p', { text: data.remembered ? 'Remembered “' + data.name + '”. It will be offered in Slingshot for future visits. Pull him back and let go to send him there.' : 'He may visit “' + data.name + '” until ' + until + '. Pull him back and let go to send him there.' }),
+        el('p', { class: 'sl-small', text: 'Call him home whenever you like. Rename or forget this connection under Visit a Shared Backyard → Manage.' }));
       focus = btn('Done', 'primary', backToMain);
     }
     return focus;
@@ -624,7 +657,7 @@
       if (S.state !== 'PAIRING' || r === 'cancelled') return;
       if (r === 'no') return pairStep('error', '“' + info.name + '” said not this time.');
       if (r !== 'ok') return pairStep('error', 'The invitation expired. Ask for a new one.');
-      const y = await R().yardGrant(info);
+      const y = await R().yardGrant(info, prefs);
       if (S.state !== 'PAIRING') return;
       S.target = info.device;
       S.devices = withYards(S.devices);
@@ -827,8 +860,16 @@
     const battle = !!card.querySelector('.yb-live');              // 5.5: a battle invitation or a battle in progress
     const reset = () => { cap.style.position = cap.style.left = cap.style.top = cap.style.width = ''; };
     const mode = (m) => { for (const k of ['sl-away-side', 'sl-away-split', 'sl-away-panel']) card.classList.toggle(k, k === m); };
+    if (card.querySelector('.yb-resonance.yb-live')) {
+      // A controller is a stable touch surface. Do not clear its scroll constraint
+      // to measure it every launcher frame, or move it when a choice adds a hint.
+      mode('sl-away-panel');reset();
+      card.style.left='50%';card.style.width=Math.max(180,Math.min(innerWidth-24,460))+'px';
+      card.style.top='max(12px, env(safe-area-inset-top, 0px))';
+      card.style.maxHeight='calc('+floor+'px - max(12px, env(safe-area-inset-top, 0px)))';
+      return;
+    }
     card.classList.toggle('sl-away-music', !!music);
-    card.style.maxHeight = '';
     const below = music ? music.bottom + 10 : H.y + size * 1.35;
     const sock = card.querySelector('.sl-socket'), sd = sock ? sock.style.display : '';
     if (sock) sock.style.display = 'none';           // measure the card, not the (invisible) tap-to-recall socket
@@ -836,6 +877,7 @@
     if (sock) sock.style.display = sd;
     if (!music && !battle && below + hgt <= floor) {               // as always: the whole card under the empty socket
       mode(null); reset();
+      card.style.maxHeight = '';
       card.style.left = card.style.width = '';
       card.style.top = below + 'px';
       return;
@@ -861,6 +903,7 @@
     }
     // portrait, music (or not enough room): the caption above the Eye, the buttons in a row underneath
     mode('sl-away-split');
+    card.style.maxHeight = '';
     card.style.left = card.style.width = '';
     const rows = card.offsetHeight || 48;
     const cardTop = Math.max(below - 2, Math.min(below + 2, floor - rows));

@@ -121,6 +121,7 @@
       history: (Array.isArray(g.history) ? g.history : []).filter((h) => h && Number.isFinite(Number(h.at))).slice(-12).map((h) => ({ stage: int(h.stage, 0, 3), at: Number(h.at), branch: branches.includes(h.branch) ? h.branch : null })),
       pending: null, skip: int(g.skip, 0, 1000)
     };
+    if(Number.isFinite(g.experienceDays))out.experienceDays=Math.min(60,Math.max(0,g.experienceDays));
     if (!out.lastDay) delete out.lastDay;
     if (g.pending && typeof g.pending === 'object') {
       out.pending = { from: int(g.pending.from, 0, 3), to: int(g.pending.to, 0, 3), branch: branches.includes(g.pending.branch) ? g.pending.branch : null,
@@ -335,10 +336,15 @@
   }
   async function send() {
     if (!T || T.phase !== 'compose') return;
+    const t=T;
     if (T.labelInput != null) { S.label = cleanLabel(T.labelInput); S.asked = true; save(); }
     phase('sending');
     try {
       const uid = await me();
+      if(T!==t)return;
+      if(root.EyesLife?.enabled?.()){
+        await root.EyesLife.prepareTrade();if(T!==t)return;const body=bodyOfLive();if(body?.cid!==t.mine.cid)throw err('The active Eye changed.',0,{kind:'memories'});t.mine.body=body;t.mine.about=about(body);
+      }
       const state = await ensureMine(T.mine.cid, T.mine.body);
       if (state !== 'mine') { phase('failed', 'elsewhere'); return; }
       await freeStaleLock(T.mine.cid, uid);
@@ -414,8 +420,11 @@
     if (T.labelInput != null) { S.label = cleanLabel(T.labelInput); S.asked = true; save(); }
     phase('joining'); openScene();
     try {
-      const uid = await me(); T.uid = uid;
-      const t = T, rec = await read('trades/' + T.tid);
+      const t=T,uid = await me();if(T!==t)return;t.uid = uid;
+      if(root.EyesLife?.enabled?.()){
+        await root.EyesLife.prepareTrade();if(T!==t)return;const body=bodyOfLive();if(body?.cid!==t.mine.cid)throw err('The active Eye changed.',0,{kind:'memories'});t.mine.body=body;t.mine.about=about(body);
+      }
+      const rec = await read('trades/' + t.tid);
       if (T !== t) return;
       if (!rec || rec.st !== 'open' || expired(rec)) { phase(rec && rec.st === 'cancel' ? 'canceled' : 'expired'); return; }
       const state = await ensureMine(T.mine.cid, T.mine.body);
@@ -582,11 +591,12 @@
   }
   function clearPending(tid) { if (S.pending && S.pending.tid === tid) { S.pending = null; save(); } }
   function failed(e) {
-    const kind = e && e.kind;
+    const kind = e && (e.kind || (e.code==='memories-pending'||e.code==='away'||e.code==='ownership'?'memories':null));
     const why = kind === 'offline' ? 'offline' : kind === 'locked' ? 'locked' : kind === 'denied' ? 'denied' : kind === 'setup' ? 'setup' : 'net';
     if (T && T.mine && T.uid && T.phase !== 'compose') releaseLock(T);
     if (T) { clearPending(T.tid); stopFollow(T); }
     phase('failed', why);
+    if(kind==='memories')say(e.message||'Let this Eye finish remembering before trading.');
   }
 
   // ---------- the server confirmed: the Eyes really changed homes ----------
@@ -621,7 +631,11 @@
     phase('done');
     tell(t.f, { o: 'done', id: t.tid });
     if (recovering || !sceneOpen()) return arrive(t);
-    playDeparture(() => arrive(t));
+    // A suspended WebView or interrupted animation must never strand a committed arrival.
+    let arrivalStarted = false;
+    const completeArrival = () => { if (arrivalStarted) return; arrivalStarted = true; arrive(t); };
+    setTimeout(completeArrival, 7000);
+    playDeparture(completeArrival);
   }
   // write the arrival journal, then start a fresh page that finishes it
   function arrive(t) {
@@ -632,12 +646,23 @@
         const r = EyesLegacy.requestExchange({ to: legacyId(t.inn), out: legacyId(t.out), inSnap: snap, tid: t.tid, toLabel: t.theirLabel });
         if (!r.ok) throw err(r.why || 'legacy');
       } else set(JOURNAL, { op: 'exchange', tid: t.tid, to: t.inn, out: t.out, inSnap: snap, phase: 0, at: nowMs() });
-      if (!S.applied.includes(t.tid)) S.applied.push(t.tid);
-      S.pending = null; save();
+      // RC: durable write-ahead state survives reload, renderer failure and process death.
+      // Only the page-start half may acknowledge after verifying the incoming LIVE identity.
+      S.pending = { tid: t.tid, out: t.out, in: t.inn, phase: 'arrive', at: nowMs() };
+      S.applied = S.applied.filter((id) => id !== t.tid);
+      save();
       try { sessionStorage.setItem(ARRIVE, JSON.stringify({ tid: t.tid, cid: t.inn, name: t.inBody.dna.name, from, fromLabel: t.theirLabel, out: t.out, at: nowMs() })); } catch (e) {}
-    } catch (e) { note('arrival could not be written: ' + e.message + ' (it will be finished at the next start)'); }
+    } catch (e) {
+      note('arrival could not be written: ' + e.message + '; retrying without discarding the committed trade');
+      document.documentElement.classList.remove('xx-arriving');
+      if (T) T.finalized = false;
+      setTimeout(() => { T = null; reconcile(true); }, 2500);
+      return;
+    }
     T = null;
     setTimeout(() => { try { location.reload(); } catch (e) {} }, 30);
+    // This timer disappears on successful navigation. A refused reload retries reconciliation automatically.
+    setTimeout(() => { document.documentElement.classList.remove('xx-arriving'); reconcile(true); }, 8000);
   }
 
   // ======================================================================================
@@ -654,7 +679,7 @@
       const uid = await me();
       // 1) a trade this phone was part of when EYES closed (or lost its connection mid-commit)
       const p = S.pending;
-      if (p && !S.applied.includes(p.tid)) {
+      if (p && (p.phase === 'arrive' || !S.applied.includes(p.tid))) {
         const r = await tryRead('trades/' + p.tid);
         if (r.ok && r.v && r.v.st === 'done' && sideOf(r.v, uid)) {
           note('finishing exchange ' + p.tid + ' that the server committed while EYES was away');
@@ -1225,6 +1250,7 @@
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot, { once: true }); else boot();
 
   root.EyesExchange = {
+    ensureLifeIdentity:async()=>{const body=bodyOfLive();if(!body)throw err('No active creature',0,{kind:'setup'});const status=await ensureMine(body.cid,body);if(status!=='mine')throw err('This creature lives with another owner.',0,{kind:'memories'});return body.cid;},
     slot, invite: (f) => invite(f), journal: openJournal, busy, isOpen: sceneOpen,
     cidOf, myCid, on: (n, fn) => { (listeners[n] = listeners[n] || []).push(fn); },
     diagnostics: () => ({ phase: T ? T.phase : null, tid: T ? T.tid : null, pending: S.pending, known: Object.keys(S.known).length, registered: Object.keys(S.reg), departed: Object.keys(S.departed), log: log.slice(-20) }),

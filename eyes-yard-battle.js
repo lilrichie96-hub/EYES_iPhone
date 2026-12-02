@@ -26,6 +26,10 @@
   // ---------------------------------------------------------------- the loop (only while away and visible)
   function schedule(ms) { clearTimeout(S.timer); S.timer = setTimeout(loop, ms); }
   async function loop() {
+    if (root.EYES_RESONANCE_CLOUD_READY && root.EyesResonanceController) {
+      if (S.card) { S.card.remove();S.card=null; }
+      return; // the negotiated controller owns this surface; no duplicate legacy polling
+    }
     const a = away();
     if (!a || document.hidden) { if (!a) reset(); schedule(4000); return; }
     S.dev = a.device;
@@ -121,7 +125,7 @@
     if (d.end) {
       const o = d.end.over;
       c.append(el('p', 'yb-title', o === me ? mine + ' won!' : o === other ? theirs + ' won.' : o === 'draw' ? 'A draw.' : 'The battle ended with no winner.'));
-      if (S.verdict === 'mismatch') c.append(el('p', 'yb-line', 'This phone and the computer disagreed about a round, so it can’t count.'));
+      if (S.verdict === 'mismatch') c.append(el('p', 'yb-line', 'This phone and the computer disagreed about a turn, so it can’t count.'));
       return;
     }
     if (!acc[me]) {
@@ -137,8 +141,8 @@
     if (!acc[other]) { c.append(el('p', 'yb-line', 'Waiting for ' + theirs + '’s owner to accept…')); return; }
     const st = S.st || Rr.start();
     const bar = (side, name) => { const w = el('div', 'yb-hp'); const i = el('i'); i.style.width = Math.round(100 * st[side].hp / Rr.HP) + '%'; w.append(el('span', '', name + ' ' + st[side].hp), i); return w; };
-    c.append(el('p', 'yb-title', 'Round ' + Math.min(st.r, Rr.CAP) + (st.r >= Rr.SUDDEN ? ' · everything hits harder' : '')), bar(me, mine), bar(other, theirs));
-    if (S.verdict === 'mismatch') { c.append(el('p', 'yb-line', 'This phone and the computer disagree about a round. Waiting for it to end with no winner.')); return; }
+    c.append(el('p', 'yb-title', 'Round 1 · Turn ' + Math.min(st.r, Rr.CAP) + (st.r >= Rr.SUDDEN ? ' · everything hits harder' : '')), bar(me, mine), bar(other, theirs));
+    if (S.verdict === 'mismatch') { c.append(el('p', 'yb-line', 'This phone and the computer disagree about a turn. Waiting for the encounter to end with no winner.')); return; }
     const r = st.r;
     if (S.mine[r]) { c.append(el('p', 'yb-line', 'Chosen. Watch ' + where + '.')); return; }
     const row = el('div', 'yb-moves');

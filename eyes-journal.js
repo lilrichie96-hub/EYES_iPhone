@@ -277,6 +277,13 @@
     if (who.born) l1.append(li('Born', fmtDate(who.born)));
     sec1.append(l1, el('p', 'ej-small', 'This is his nature, written in his DNA. Nothing he lives through changes it.'));
     body.append(sec1);
+    if(S.mode==='phone'&&root.EyesLife?.enabled?.()&&root.EyesLife.view()){
+      const life=root.EyesLife.view(),growth=root.HavenDNA?.growth?.(),section=el('div','ej-sec'),facts=el('ul','ej-facts-list');
+      section.append(el('h3','','Growing through life'));
+      facts.append(li('Age since birth',Math.floor(life.chronologicalDays)+' days'),li('Development',growth?.stageName||'Growing'),li('Life experience',String(life.experience)));
+      section.append(facts,el('p','ej-small','Exploration, play and shared experiences help him mature. Each meaningful memory counts once, with less gained from repetition.'));
+      body.append(section);
+    }
     const acts = Object.entries(mem.lifetime).filter(([a]) => a !== 'watching');
     const sec2 = el('div', 'ej-sec');
     sec2.append(el('h3', '', 'What he has lived'));

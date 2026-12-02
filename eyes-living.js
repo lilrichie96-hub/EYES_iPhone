@@ -1804,6 +1804,7 @@
   root.EyesFeel = {
     report(kind, data) {
       try {
+        if(root.EyesLife?.enabled?.())root.EyesLife.report(String(kind),data||{}).catch(()=>{});
         if (sink) return !!sink(String(kind), data || {});
         if (early.length < 4) early.push([String(kind), data || {}, Date.now()]);
       } catch (e) {}

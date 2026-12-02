@@ -1055,7 +1055,7 @@
   function register() {
     if (!root.EyesAbility) return;
     EyesAbility.register({
-      id: 'contact', label: 'Eye Contact', icon: CONTACT_ICON,
+      id: 'contact', label: 'Eye Contact', icon: CONTACT_ICON, wheel: false,
       available: contactAvailable,
       entry: 'CONTACT_OPENING',
       states: { CONTACT_OPENING: [] },

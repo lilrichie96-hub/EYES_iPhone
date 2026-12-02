@@ -758,7 +758,7 @@
     function intro(done) {
       them.word = S.wTheirs; me.word = S.wMine;
       them.aGoal = 1; if (them.eye) them.eye.closeK = 0;
-      panel().innerHTML = ''; tags(); setRound('Round 1');
+      panel().innerHTML = ''; tags(); setRound('Round 1 · Turn 1');
       if (motion === 'off') { say(`${myName()} vs ${S.nmTheirs}. Stare!`); Sfx.play('stare'); later2(done, 900); return; }
       Sfx.play('intro');
       // the two Eyes square up: a flash at the rift, each sizes the other up
@@ -771,13 +771,13 @@
     }
     function pick(r) {
       if (!el) return;
-      setRound(r >= RULES.SUDDEN ? `Round ${r} · ×1.5` : `Round ${r}`);
+      setRound(`Round 1 · Turn ${r}` + (r >= RULES.SUDDEN ? ' · ×1.5' : ''));
       if (r === RULES.SUDDEN) { say('The cosmos grows impatient. Every hit lands harder now.'); Sfx.play('sudden'); }
       tags();
       const st = meSt(), forced = RULES.legal(st, 'glare') === 'beam';
       const w = S.wMine, arch = RULES.ARCH[w];
       if (forced) {
-        panel().innerHTML = `<div class="ed-ask"><p class="ed-lead">${esc(myName())} is waking up…</p><p class="ed-sub">${esc(RULES.SPECIAL[w])} fires this round.</p></div>`;
+        panel().innerHTML = `<div class="ed-ask"><p class="ed-lead">${esc(myName())} is waking up…</p><p class="ed-sub">${esc(RULES.SPECIAL[w])} fires this turn.</p></div>`;
         return;
       }
       const cost = RULES.COST, can = st.c >= cost;

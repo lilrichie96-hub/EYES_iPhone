@@ -861,7 +861,7 @@
   // 5.1: Slingshot joins the practical (utility) group, after Pocket.
   // 5.2: Slingshot moves under Play (play-hub.js): the wheel's Play is the fork to Play together and Slingshot.
   // 5.3: Journal, his scrapbook, sits after Play.
-  const ORDER = ['vision', 'weather', 'pocket', 'arcade', 'contact', 'playhub', 'journal', 'play', 'slingshot'];
+  const ORDER = ['vision', 'weather', 'pocket', 'arcade', 'contacthub', 'contact', 'playhub', 'journal', 'play', 'slingshot'];
   const rank = (id) => { const i = ORDER.indexOf(id); return i < 0 ? ORDER.length : i; };
   function register(ability) {
     if (!ability || !ability.id || registry.some((a) => a.id === ability.id)) return false;

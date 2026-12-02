@@ -15,6 +15,7 @@
    States: HUB_OPEN -> HUB_CHOSEN (hand-off) | HUB_CLOSING (release). */
 'use strict';
 (function (root) {
+ function createHub(config) {
   const TAU = Math.PI * 2;
   const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
   const mix = (a, b, t) => a + (b - a) * t;
@@ -27,10 +28,7 @@
   const PLAY_ICON = 'M12.6 8.6a3.2 3.2 0 1 0 6.4 0a3.2 3.2 0 1 0 -6.4 0 M3.4 20c1.2-4.6 3.6-7.9 7.6-9.8 M2.8 20.6h4.4 M20.4 14v2.4 M19.2 15.2h2.4';
   const TOGETHER_ICON = 'M2.6 12.4a3.4 3.4 0 1 0 6.8 0a3.4 3.4 0 1 0 -6.8 0 M14.6 12.4a3.4 3.4 0 1 0 6.8 0a3.4 3.4 0 1 0 -6.8 0 M10.6 9.2c.9-.7 1.9-.7 2.8 0 M12 4.2v1.6 M8.6 5.4l.8 1.2 M15.4 5.4l-.8 1.2';
   const SLING_ICON = 'M7 21v-6.5M7 14.5 3.6 6.2M7 14.5l3.4-8.3M3.6 6.2c3 2.4 5.6 2.6 8.4 2.2M10.4 6.2c2.2.9 4.4.8 6.2-.6M16.6 5.6a2.4 2.4 0 1 0 4.8 0a2.4 2.4 0 1 0 -4.8 0M18.5 9.6l-1 2.2M20.6 10l.4 2.4';
-  const CHOICES = [
-    { id: 'play', label: 'Play together', icon: TOGETHER_ICON, hint: 'Games and company, right here' },
-    { id: 'slingshot', label: 'Slingshot', icon: SLING_ICON, hint: 'Send him to explore a computer' }
-  ];
+  const CHOICES = config.choices;
   const BUD_R = 21;
 
   const H = { api: null, state: 'IDLE', at: 0, g: null, el: null, buds: [], chosen: null, focus: -1, press: -1, motion: true, gentle: false, glance: 0, glanceAt: 0, timers: new Set(), stats: { opened: 0, chosen: {}, closed: 0, direct: 0 } };
@@ -45,7 +43,7 @@
   function choiceAvailable(id) {
     // ask the ability itself (registered with wheel:false so the wheel never lists it)
     try {
-      if (id === 'play') return !!(root.HavenDNA && HavenDNA.has()) && !!ability('play');
+      if (['play','arcade','contact'].includes(id)) return !!(root.HavenDNA && HavenDNA.has()) && !!ability('play');
       // 5.3: the iPhone web app joins Free Roam (secure context needed for crypto.subtle: the site is https)
       if (id === 'slingshot') return (!root.EYES_WEB || !!root.EYES_IOS_ABILITIES) && !!(root.EyesFirebase && root.EyesRoam && root.crypto && crypto.subtle) && !!ability('slingshot');
     } catch (e) {}
@@ -78,9 +76,10 @@
   function build() {
     if (H.el) return H.el;
     const wrap = document.createElement('div');
-    wrap.id = 'eyesPlayHub';
+    wrap.id = config.dom;
+    wrap.className = 'eyes-activity-hub';
     wrap.setAttribute('role', 'menu');
-    wrap.setAttribute('aria-label', 'Play');
+    wrap.setAttribute('aria-label', config.label);
     const catcher = document.createElement('div');
     catcher.className = 'ph-catch';
     catcher.addEventListener('pointerdown', (e) => e.stopPropagation());
@@ -367,7 +366,7 @@
 
   // ---------------------------------------------------------------- registration
   const register = () => root.EyesAbility && EyesAbility.register({
-    id: 'playhub', label: 'Play', icon: PLAY_ICON, preview: 'play', available,
+    id: config.id, label: config.label, icon: config.icon || PLAY_ICON, preview: 'play', available,
     entry: 'HUB_OPEN', states: { HUB_OPEN: ['HUB_CHOSEN', 'HUB_CLOSING'], HUB_CHOSEN: [], HUB_CLOSING: [] },
     activate, pose, fps, frame,
     back() { if (H.state === 'HUB_OPEN') return close('back'); return true; },
@@ -376,12 +375,20 @@
   if (!register()) addEventListener('DOMContentLoaded', register, { once: true });
   addEventListener('resize', () => { if (H.api && H.state === 'HUB_OPEN' && H.g) { layout(H.g); place(1); } });
 
-  root.EyesPlayHub = {
-    open: () => (root.EyesAbility ? EyesAbility.launch('playhub', 'api') : false),
+  const api = {
+    open: () => (root.EyesAbility ? EyesAbility.launch(config.id, 'api') : false),
     choose: (id) => choose(id, 'api'),
     close: () => close('api'),
     state: () => H.state,
     choices: () => choices().map((c) => c.id),
     diagnostics: () => ({ state: H.state, buds: H.buds.map((b) => ({ id: b.id, x: Math.round(b.hx), y: Math.round(b.hy) })), dom: !!(H.el && H.el.isConnected), timers: H.timers.size, stats: JSON.parse(JSON.stringify(H.stats)) })
   };
+ return api;
+ }
+ root.EyesPlayHub = createHub({id:'playhub',dom:'eyesPlayHub',label:'Play',choices:[
+  {id:'arcade',label:'Eye Arcade',icon:'M4 8h16v12H4z M8 4v4 M16 4v4 M8 12v4 M6 14h4 M16 13h1 M18 16h1',hint:'Small games, at home'},
+  {id:'play',label:'Play Together',icon:'M2 12a4 4 0 1 0 8 0a4 4 0 1 0 -8 0 M14 12a4 4 0 1 0 8 0a4 4 0 1 0 -8 0',hint:'Games and company, right here'}]});
+ root.EyesContactHub = createHub({id:'contacthub',dom:'eyesContactHub',label:'Eye Contact',icon:'M2 12Q12 1 22 12Q12 23 2 12 M8 12a4 4 0 1 0 8 0a4 4 0 1 0 -8 0',choices:[
+  {id:'contact',label:'Eye Contact',icon:'M2 12Q12 1 22 12Q12 23 2 12 M9 12h6',hint:'Friends, visits and trading'},
+  {id:'slingshot',label:'Slingshot',icon:'M7 21v-7L3 5 M7 14l4-9 M11 5l8 1 M17 3l4 3-4 3',hint:'Send your Eye to a trusted desktop'}]});
 })(window);

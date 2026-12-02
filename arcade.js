@@ -534,7 +534,7 @@
     const rim = el('div', { id: 'arcadeRim' }, stick, pulseBtn, pauseBtn);
     const note = el('p', { id: 'arcadeNote', role: 'status', 'aria-live': 'polite' });
     const escape = el('button', { id: 'arcadeReturnToEye', type: 'button', 'aria-label': 'Return to your Eye' }, '✕');
-    const stage = el('section', { id: 'arcade', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Pocket Arcade', tabindex: '-1', hidden: true }, screen, rim, note, escape);
+    const stage = el('section', { id: 'arcade', wheel: false, role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Pocket Arcade', tabindex: '-1', hidden: true }, screen, rim, note, escape);
     // This button stays visible from the first opening frame, even if a game script
     // fails to load. The stage captures all touches, so it must have an escape hatch.
     escape.addEventListener('click', (e) => { e.stopPropagation(); if (owned()) closeNow('manual-return'); });
@@ -1206,7 +1206,7 @@
   };
 
   const register = () => window.EyesAbility && EyesAbility.register({
-    id: 'arcade',
+    id: 'arcade', wheel: false,
     label: 'Arcade',
     icon: ICON,
     available,

@@ -288,10 +288,22 @@ function mutationFor(seed, stage, has) {
   return open.length ? open[Math.floor(r() * open.length)].id : null;
 }
 function stageFor(days) { let s = 0; STAGES.forEach((st, i) => { if (days >= st.days) s = i; }); return s; }
+function lifeView() {
+  try {
+    const saved=JSON.parse(localStorage.getItem('eyes.life.view.v1'));
+    return root.EyesLifeCore && state && saved?.cid===EyesLifeCore.identity(state) ? saved.development : null;
+  } catch(e) { return null; }
+}
+function earnedDays() {
+  if(!growth)return 0;
+  const life=lifeView(),earned=life?Math.min(60,Math.max(0,Number(life.experience)||0)/15):0;
+  growth.experienceDays=Math.max(Math.min(60,Number(growth.experienceDays)||0),earned);
+  return growth.experienceDays;
+}
 // Moves the HAVEN forward if enough days have passed. Returns true if it evolved.
 function advance(base) {
   if (!growth || !base) return false;
-  const target = stageFor(growth.days + growth.skip);
+  const target = stageFor(growth.days + growth.skip + earnedDays());
   if (target <= growth.stage) return false;
   const from = growth.stage, gained = [];
   const has = { ...base.has };
@@ -342,6 +354,7 @@ function load() {
     countDay();
     advance(makeDNA(Number(s.seed) >>> 0, s.lean));
     applyGrowth(dna);
+    const life=lifeView();if(life)dna.life={experience:life.experience,visual:life.visual};
     pattern = buildPattern(dna);
     accentHsl = rgbToHsl(dna.accent); accent2Hsl = rgbToHsl(dna.accent2);
   } else { state = null; dna = null; pattern = null; }
@@ -402,7 +415,8 @@ function growthInfo() {
   const st = STAGES[growth.stage], next = STAGES[growth.stage + 1];
   const br = growth.stage >= 2 ? growth.branch : null, lean = leaning(growth);
   return { stage: growth.stage, stageId: st.id, stageName: st.name, days: growth.days + growth.skip,
-    nextName: next ? next.name : null, nextInDays: next ? Math.max(0, next.days - growth.days - growth.skip) : null,
+    chronologicalDays:Math.max(0,(Date.now()-state.born)/86400000),experience:lifeView()?.experience||0,experienceDays:earnedDays(),maturityDays:growth.days+growth.skip+earnedDays(),
+    nextName: next ? next.name : null, nextInDays: next ? Math.max(0, next.days - growth.days - growth.skip-earnedDays()) : null,
     branch: br, branchName: br ? BRANCHES[br].name : null, branchAbout: br ? BRANCHES[br].about : null,
     leaning: lean, leaningName: BRANCHES[lean].name, quirks: dna.quirks.map((q) => q.name), quirkIds: dna.quirks.map((q) => q.id),
     mutations: growth.mutations.map((m) => m.id), pending: growth.pending };
@@ -625,6 +639,10 @@ function paintRim(ctx, { rx, ry, t, amount, dna: which }) {
 // Shared by the home screen renderer and the Awakening/birth card renderer.
 function paintDetail(ctx, o) {
   const dna = o.dna || root.HavenDNA.dna();
+  if(dna?.life?.visual&&root.EyesLifeCore&&o.alpha>0.01){
+    ctx.save();ctx.globalAlpha*=o.alpha;ctx.beginPath();ctx.arc(o.gx,o.gy,o.irisR,0,TAU);ctx.arc(o.gx,o.gy,o.pupilR*1.1,0,TAU,true);ctx.clip('evenodd');
+    EyesLifeCore.detail(ctx,dna,o.gx,o.gy,o.irisR*1.65,dna.life,o.t/1000,o.motion===false);ctx.restore();
+  }
   if (!dna || !dna.branch || o.alpha <= 0.01) return;
   const { gx, gy, irisR, pupilR, size, own, tint } = o, k = o.alpha, s = (o.motion === false ? 0 : o.t / 1000);
   const br = dna.branch, lw = size * 0.0105;
@@ -703,7 +721,8 @@ function paintCrown(ctx, { rx, ry, t, amount = 1, own, tint, motion, dna: which 
 function profile() {
   if (!state || !growth) return null;
   return { v: 1, seed: state.seed >>> 0, name: dna ? dna.name : state.name, stage: growth.stage,
-    branch: growth.stage >= 2 ? growth.branch : null, mutations: growth.mutations.map((m) => m.id), born: state.born, lean: state.lean || null };
+    branch: growth.stage >= 2 ? growth.branch : null, mutations: growth.mutations.map((m) => m.id), born: state.born, lean: state.lean || null,
+    ...(dna?.life?{life:dna.life}:{}) };
 }
 function cleanProfile(p) {
   if (typeof p === 'string') { try { p = JSON.parse(p); } catch (e) { return null; } }
@@ -713,7 +732,12 @@ function cleanProfile(p) {
   const muts = Array.isArray(p.mutations) ? p.mutations.filter((id) => RARE_TRAITS.some((t) => t.id === id)).slice(0, 5) : [];
   const name = String(p.name || '').replace(/[\u0000-\u001F\u007F-\u009F\u200B-\u200F\u2028-\u202E\u2060-\u206F\uFEFF]/g, '').replace(/[<>&"]/g, '').trim().slice(0, 14);
   const born = Number.isFinite(Number(p.born)) ? Number(p.born) : null;
-  return { v: 1, seed: Number(p.seed) >>> 0, name, stage, branch: stage >= 2 ? branch || 'radiant' : null, mutations: muts, born, lean: cleanLean(p.lean) };
+  let life=null;
+  if(p.life&&Number.isFinite(p.life.experience)&&p.life.experience>=0&&p.life.experience<=1000000){
+    const maturity=Math.min(1,p.life.experience/900),depth=Math.min(1,p.life.experience/500);
+    life={experience:p.life.experience,visual:{irisLayers:Math.floor(maturity*4),filament:depth*.22,markings:Math.floor(maturity*3)}};
+  }
+  return { v: 1, seed: Number(p.seed) >>> 0, name, stage, branch: stage >= 2 ? branch || 'radiant' : null, mutations: muts, born, lean: cleanLean(p.lean),...(life?{life}:{}) };
 }
 // Grows a friend's HAVEN from their profile, with the same rules as your own.
 function friendDNA(p) {
@@ -723,6 +747,7 @@ function friendDNA(p) {
   if (p.name) d.name = p.name;
   applyGrowth(d, { stage: p.stage, branch: p.branch, mutations: p.mutations.map((id) => ({ id })), days: p.stage ? 30 : 7, skip: 0 });
   d.born = p.born;
+  if(p.life)d.life=p.life;
   buildPattern(d);
   return d;
 }
@@ -747,6 +772,7 @@ load();
 root.HavenDNA = {
   has: () => !!state, active: () => !!dna, dna: () => dna, summary, adopt, rename,
   note, growth: growthInfo, takePending, skipDays, testBranch, STAGES, BRANCHES, profile, cleanProfile, friendDNA,
+  refreshLife:()=>{load();saveGrowth();announce();return growthInfo();},
   mapColor, motion, bias, lid, looks, paintIris, pupilPath, fillRule, paintHalo, paintRim, paintDetail, paintCrown,
   lib: { TAU, clamp, mix, ease, rng, makeDNA, buildPattern, newSeed, rgbToHsl, hslToRgb, col, lift, tierLabel, cleanLean, originLine, GLINTS },
   GENES: { PALETTES, PATTERNS, PUPILS, RARE_TRAITS }

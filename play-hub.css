@@ -1,8 +1,8 @@
 /* EYES 5.2 · Play, the fork (play-hub.js). The buds, filaments and icons are painted into the Eye's own canvas;
    this is only the accessible touch layer and the labels. */
-#eyesPlayHub { position: fixed; inset: 0; z-index: 43; pointer-events: none; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
-#eyesPlayHub .ph-catch { position: absolute; inset: 0; pointer-events: auto; touch-action: none; }
-#eyesPlayHub[data-state='HUB_CHOSEN'] .ph-catch, #eyesPlayHub[data-state='HUB_CLOSING'] .ph-catch { pointer-events: none; }
+.eyes-activity-hub { position: fixed; inset: 0; z-index: 43; pointer-events: none; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
+.eyes-activity-hub .ph-catch { position: absolute; inset: 0; pointer-events: auto; touch-action: none; }
+.eyes-activity-hub[data-state='HUB_CHOSEN'] .ph-catch, .eyes-activity-hub[data-state='HUB_CLOSING'] .ph-catch { pointer-events: none; }
 .ph-bud {
   position: absolute; width: 56px; height: 56px; padding: 0; border: 0; border-radius: 50%;
   background: transparent; transform: translate(-50%, -50%); pointer-events: auto; touch-action: manipulation;
@@ -25,3 +25,5 @@ html[data-ability='playhub'] #home #homeApps,
 html[data-ability='playhub'] #home #dock,
 html[data-ability='playhub'] #home footer,
 html[data-ability='playhub'] #home .weather-chip { opacity: 0.12; pointer-events: none; }
+
+html[data-ability="contacthub"] #home #timeBlock, html[data-ability="contacthub"] #home #homeApps, html[data-ability="contacthub"] #home #dock {opacity:.12;pointer-events:none}

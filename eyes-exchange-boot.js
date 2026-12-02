@@ -16,14 +16,30 @@
 (function (root) {
   // the page that starts after an exchange stays dark until the arrival begins (no flash of an empty home)
   try { if (root.sessionStorage && sessionStorage.getItem('eyes.exchange.arrive')) document.documentElement.classList.add('xx-arriving'); } catch (e) {}
-  if (root.EyesLegacy) return;
+  function acknowledge() {
+    const st = JSON.parse(root.localStorage.getItem('eyes.exchange.v1') || '{}'), p = st.pending;
+    if (!p || p.phase !== 'arrive') return;
+    if (root.localStorage.getItem('fray.legacy.journal.v1') || root.localStorage.getItem('fray.exchange.journal.v1')) return;
+    const d = JSON.parse(root.localStorage.getItem('haven.dna.v1') || 'null');
+    if (!d || !Number.isFinite(Number(d.seed)) || !Number(d.born)) return;
+    const cid = 'ey-' + (Number(d.seed) >>> 0).toString(16).padStart(8, '0') + '-' + Math.floor(Number(d.born)).toString(36);
+    if (cid !== p.in) return;
+    st.applied = Array.isArray(st.applied) ? st.applied : [];
+    if (!st.applied.includes(p.tid)) st.applied.push(p.tid);
+    st.pending = null;
+    root.localStorage.setItem('eyes.exchange.v1', JSON.stringify(st));
+    root.EyesExchangeArrivalAck = { tid: p.tid, cid };
+  }
+  // A bounded failsafe also applies if a later module never initializes.
+  setTimeout(() => document.documentElement.classList.remove('xx-arriving'), 9000);
+  if (root.EyesLegacy) { try { acknowledge(); } catch (e) {} return; }
   const JOURNAL = 'fray.exchange.journal.v1', STORE = 'eyes.exchange.v1';
   const LIVE = ['haven.growth.v1', 'haven.personality.v1', 'haven.dna.v1'];
   let LS = null; try { LS = root.localStorage; } catch (e) {}
   if (!LS) return;
   const get = (k) => { try { return LS.getItem(k); } catch (e) { return null; } };
   const parse = (v) => { try { return JSON.parse(v); } catch (e) { return null; } };
-  const raw = get(JOURNAL); if (raw == null) return;
+  const raw = get(JOURNAL); if (raw == null) { try { acknowledge(); } catch (e) {} return; }
   const j = parse(raw);
   const result = { op: 'exchange', ok: false };
   try {
@@ -48,4 +64,5 @@
     }
   } catch (e) { result.why = 'storage: ' + (e && e.message); }       // the journal stays; next start finishes it
   root.EyesExchangeBoot = result;
+  try { acknowledge(); } catch (e) { /* durable pending state remains for retry */ }
 })(window);
