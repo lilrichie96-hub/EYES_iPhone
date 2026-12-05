@@ -49,6 +49,7 @@
     S.stats.recovered++;return saved;
   }
   async function tick(){
+    if(root.EyesBackyard)return;
     if(S.busy)return;
     if(!enabled()){reset();return;}
     const a=away();if(!a||document.hidden){if(!a)reset();schedule(4000);return;}

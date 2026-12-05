@@ -480,7 +480,7 @@
     return m ? m[1] : null;
   }
   root.EyesRoam = {
-    QR_PREFIX, parseCode, parseTarget,
+    QR_PREFIX, parseCode, parseTarget, creatureId,
     isCode: (t) => { const s = String(t || '').trim().toUpperCase(); return (s.startsWith(QR_PREFIX) && (!!parseCode(t) || !!parseTarget(t))) || (s.startsWith(YARD_PREFIX) && !!parseYard(t)); },
     renewRemembered, renameYard, renameComputer, refreshYards, retryRevocations, YARD_PREFIX, parseYard, yardInspect, yardClaim, yardAwait, yardGrant, yards, yardRevoke, isYard,
     yardCall: (method, path, body) => call(method, path, body, { timeout: 8000 }).then((r) => r.data),      // 5.5: desktop battles (eyes-yard-battle.js)

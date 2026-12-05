@@ -26,6 +26,7 @@
   // ---------------------------------------------------------------- the loop (only while away and visible)
   function schedule(ms) { clearTimeout(S.timer); S.timer = setTimeout(loop, ms); }
   async function loop() {
+    if(root.EyesBackyard)return;
     if (root.EYES_RESONANCE_CLOUD_READY && root.EyesResonanceController) {
       if (S.card) { S.card.remove();S.card=null; }
       return; // the negotiated controller owns this surface; no duplicate legacy polling

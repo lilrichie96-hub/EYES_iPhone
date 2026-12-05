@@ -1226,6 +1226,7 @@
         break;
       case 'visibility':
         visibility = data.visible;
+        if (window.EyesBackyard) EyesBackyard.visibility(visibility);
         if (!visibility) {
           iris.cancel();
           core.releaseFollow(t, false);
@@ -1443,6 +1444,7 @@
     return safeCache;
   }
   function goHome() {
+    if (window.EyesBackyard) EyesBackyard.close();
     eyeDive.emerge(now());
     touchStart = null;
     iris.cancel();
