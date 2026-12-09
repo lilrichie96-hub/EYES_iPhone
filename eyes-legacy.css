@@ -1,0 +1,56 @@
+/* EYES 4.6 · Legacy: My Eyes (in the Eye Dex), the summoning, and the way back from an awakening */
+.es-tabs[data-lg] button { white-space: nowrap; padding-left: 4px; padding-right: 4px; font-size: 12.5px; }
+.es-tabs button.lg-tab { flex: 1.1; }
+.lg-intro { margin-top: 0; }
+.lg-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
+.lg-cell { position: relative; background: rgba(255,255,255,0.03); border: 1px solid rgba(223,239,241,0.08); border-radius: 18px; padding: 8px 8px 12px;
+  display: flex; flex-direction: column; align-items: center; text-align: center; gap: 1px; }
+.lg-cell canvas { width: 82%; aspect-ratio: 1; display: block; }
+.lg-cell b { font-weight: 500; font-size: 15px; }
+.lg-cell small { font-size: 11px; color: rgba(223,239,241,0.5); }
+.lg-cell .lg-words { color: rgba(223,239,241,0.62); font-size: 12px; }
+.lg-cell .t-uncommon { color: #9fe6b0; } .lg-cell .t-rare { color: #a9c6ff; } .lg-cell .t-mythic { color: #ffd58a; }
+.lg-state { position: absolute; top: 8px; left: 10px; font-style: normal; font-size: 10px; letter-spacing: 0.14em; text-transform: uppercase; color: rgba(223,239,241,0.38); }
+.lg-cell.on { border-color: rgba(223,239,241,0.3); background: radial-gradient(90% 70% at 50% 35%, rgba(223,239,241,0.07), rgba(255,255,255,0.02)); }
+.lg-cell.on .lg-state { color: #dfeff1; }
+.lg-cell:not(.on) canvas { filter: saturate(0.88) brightness(0.92); }
+.lg-awaken { display: flex; align-items: center; gap: 12px; margin: 16px 0 8px; padding: 14px; border-radius: 18px; border: 1px dashed rgba(223,239,241,0.18); }
+.lg-awaken > div:nth-child(2) { flex: 1; min-width: 0; }
+.lg-awaken b { display: block; font-weight: 500; }
+.lg-awaken p { margin: 2px 0 0; font-size: 13px; color: rgba(223,239,241,0.55); }
+.lg-awaken.open { border-style: solid; border-color: rgba(223,239,241,0.28); }
+.lg-seed { width: 34px; height: 34px; flex: none; border-radius: 50%; background: radial-gradient(circle, rgba(255,255,255,0.9) 0 8%, rgba(160,220,230,0.35) 22%, transparent 62%); opacity: 0.45; }
+.lg-awaken.open .lg-seed { opacity: 1; animation: lg-breathe 3.2s ease-in-out infinite; }
+.lg-seed.big { width: 84px; height: 84px; margin: 10px auto 14px; opacity: 1; animation: lg-breathe 3.2s ease-in-out infinite; }
+@keyframes lg-breathe { 50% { transform: scale(1.12); filter: brightness(1.25); } }
+#eyesSheet .lg-btn { flex: none; padding: 10px 18px; border-radius: 999px; background: #dfeff1; color: #061014 !important; border: 0; font-weight: 600; }
+#eyesSheet .lg-btn.wide { flex: 1; }
+#eyesSheet .lg-btn:disabled { background: rgba(255,255,255,0.06); color: rgba(223,239,241,0.6) !important; border: 1px solid rgba(223,239,241,0.12); font-weight: 400; }
+#eyesSheet .lg-ghost { flex: 1; padding: 11px 14px; border-radius: 999px; background: transparent; border: 1px solid rgba(223,239,241,0.14); color: rgba(223,239,241,0.7) !important; }
+.lg-why { color: rgba(255,214,170,0.8); }
+.lg-foot { text-align: center; margin-top: 14px; }
+#eyesSheet .lg-back { background: none; border: 0; padding: 4px 2px 8px; color: rgba(223,239,241,0.6) !important; font-size: 14px; }
+.lg-hero { width: 64%; }
+.lg-h { font-size: 12px; letter-spacing: 0.18em; text-transform: uppercase; color: rgba(223,239,241,0.55); font-weight: 600; margin: 18px 2px 8px; }
+.lg-log { list-style: none; margin: 0 2px; padding: 0; font-size: 14px; }
+.lg-log li { display: flex; gap: 12px; padding: 6px 0; border-bottom: 1px solid rgba(223,239,241,0.06); }
+.lg-log li span { flex: none; width: 104px; color: rgba(223,239,241,0.45); font-size: 12px; padding-top: 1px; }
+.lg-confirm { text-align: center; padding: 6px 6px 0; }
+.lg-confirm p { color: rgba(223,239,241,0.72); margin: 8px 0; }
+.lg-confirm p b { color: #dfeff1; font-weight: 500; font-size: 17px; }
+/* the summoning plays over the home screen (whose own Eye steps aside) */
+#lgSummon { position: fixed; inset: 0; z-index: 43; touch-action: none; }
+#lgSummon canvas { width: 100%; height: 100%; display: block; }
+#lgToast { position: fixed; left: 50%; bottom: calc(max(env(safe-area-inset-bottom, 0px), var(--native-inset-bottom, 0px)) + 96px); transform: translateX(-50%) translateY(8px);
+  max-width: calc(100% - 48px); padding: 10px 16px; border-radius: 14px; background: rgba(10,20,24,0.92); color: #dfeff1; font-size: 14px; text-align: center;
+  z-index: 2147483001; opacity: 0; pointer-events: none; transition: opacity 0.3s, transform 0.3s; }
+#lgToast.show { opacity: 1; transform: translateX(-50%); }
+/* a quiet way back while a new Eye is waiting to wake */
+#lgNotNow { position: fixed; z-index: 2147483001; left: 12px; top: calc(max(14px, env(safe-area-inset-top, 0px), var(--native-inset-top, 0px)) + 2px);
+  padding: 8px 14px; border-radius: 999px; background: rgba(255,255,255,0.05); border: 1px solid rgba(223,239,241,0.16); color: rgba(223,239,241,0.7);
+  font: 13px/1.2 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+/* after a switch the page starts fresh: let the new Eye fade in where the old one stood */
+html.lg-arrive body { opacity: 0; }
+html.lg-arrive.lg-arrived body { opacity: 1; transition: opacity 0.45s ease; }
+html[data-motion='off'].lg-arrive body { opacity: 1; }
+.passport-plan .lg-pp { color: rgba(223,239,241,0.8); }

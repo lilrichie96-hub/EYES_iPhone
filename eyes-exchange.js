@@ -1250,6 +1250,14 @@
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot, { once: true }); else boot();
 
   root.EyesExchange = {
+    // Legacy selects a stored creature, never a body supplied by the network. Refuse ambiguous or locked ownership.
+    verifyLegacyTarget: async (cid) => {
+      if (!CID_RE.test(cid) || S.departed[cid] || S.known[cid]?.elsewhere || S.pending || busy()) return false;
+      const uid = await me(), o = await tryRead('own/' + cid);
+      if (!o.ok) return false;
+      if (o.v) return o.v.uid === uid && !o.v.lock;
+      return !S.reg[cid] && !S.keys[cid];
+    },
     ensureLifeIdentity:async()=>{const body=bodyOfLive();if(!body)throw err('No active creature',0,{kind:'setup'});const status=await ensureMine(body.cid,body);if(status!=='mine')throw err('This creature lives with another owner.',0,{kind:'memories'});return body.cid;},
     slot, invite: (f) => invite(f), journal: openJournal, busy, isOpen: sceneOpen,
     cidOf, myCid, on: (n, fn) => { (listeners[n] = listeners[n] || []).push(fn); },
