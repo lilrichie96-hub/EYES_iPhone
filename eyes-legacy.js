@@ -178,7 +178,11 @@
           if (inn.departed) log(inn, 'returned', {});
           refresh(inn, snap); inn.departed = null;
         } else {
-          inn = cleanRec({ snap: j.inSnap, origin: 'traded', awakenedAt: now(), snapAt: now() }, j.to);
+          // Preserve a returning Eye's person-specific habits from pre-Legacy iPhone exchanges.
+          const oldMind = parse(get('eyes.exchange.v1'))?.minds?.['ey-' + j.to.slice(1)];
+          const incoming = { ...j.inSnap };
+          if (typeof oldMind === 'string') incoming['eyes.mind.v1'] = oldMind;
+          inn = cleanRec({ snap: incoming, origin: 'traded', awakenedAt: now(), snapAt: now() }, j.to);
           if (!inn) { del(JOURNAL); note('exchange: the arriving Eye was rejected'); return { op: j.op, ok: false }; }
           log(inn, 'arrived', {}); st.eyes[j.to] = inn;
         }
@@ -272,6 +276,8 @@
       if (bootResult && bootResult.ok && bootResult.op === 'switch') { try { sessionStorage.setItem(ARRIVE, String(now())); } catch (e) {} }
     } catch (e) { note('boot: ' + (e && e.message)); }
   }
+  // Let the old iPhone trade recovery finish before enabling Legacy. On the next load we migrate the current Eye.
+  if (get('fray.exchange.journal.v1') != null) return;
   boot();
   if (bootResult && bootResult.ok && bootResult.op === 'switch') { try { document.documentElement.classList.add('lg-arrive'); } catch (e) {} }
   // awakening.js catches every input on the window (capture) while it is open. This listener is registered
@@ -309,6 +315,10 @@
   }
   function blocked() {
     try {
+      if (root.EyesRoam?.cached?.()?.away || root.EyesParty?.state?.()?.live) return 'away';
+      const pending = root.EyesRoam?.cached?.()?.pending;
+      if (pending && now() - Number(pending.at) < 60000) return 'away';
+      if (root.EyesExchange?.diagnostics?.()?.pending) return 'exchange';
       if (get(JOURNAL) != null) return 'busy';
       if (st.awakening) return 'awakening';
       if (root.HavenAwakening && HavenAwakening.open) return has() ? 'moment' : 'awakening';   // an evolution or Eye.D. card is showing
@@ -320,14 +330,17 @@
     } catch (e) {}
     return '';
   }
-  const WHY = { moment: 'Your Eye is in the middle of something. Try again in a moment.', busy: 'One moment: EYES is still settling the last change.', awakening: 'An awakening is in progress.', battle: 'Not during a battle. Finish it first.',
+  const WHY = { away: 'Call your Eye home and finish any transfer before changing Eyes.', network: 'Connect to EYES and let its memories finish syncing before changing Eyes.', ownership: 'This resting Eye could not be confirmed as yours. Nothing changed.', moment: 'Your Eye is in the middle of something. Try again in a moment.', busy: 'One moment: EYES is still settling the last change.', awakening: 'An awakening is in progress.', battle: 'Not during a battle. Finish it first.',
     hangout: 'Not while your Eyes are hanging out.', contact: 'Close Eye Contact first.', play: 'Finish the game first.', exchange: 'Finish the trade first.' };
   function request(j) {
     checkpoint();
     set(JOURNAL, { ...j, phase: 0, at: now() });
     return true;
   }
+  let permit = null;
   function requestSwitch(toId) {
+    if (root.EYES_WEB && permit !== 'switch:' + toId) return { ok: false, why: 'network' };
+    permit = null;
     const b = blocked(); if (b) return { ok: false, why: b };
     if (!st.eyes[toId] || st.eyes[toId].departed) return { ok: false, why: 'missing' };
     if (toId === st.active) return { ok: false, why: 'already' };
@@ -335,6 +348,8 @@
     return { ok: true };
   }
   function requestAwaken() {
+    if (root.EYES_WEB && permit !== 'awaken') return { ok: false, why: 'network' };
+    permit = null;
     const b = blocked(); if (b) return { ok: false, why: b };
     if (!canAwaken()) return { ok: false, why: 'locked' };
     try { request({ op: 'awaken' }); } catch (e) { return { ok: false, why: 'full' }; }
@@ -607,13 +622,32 @@
     raf = requestAnimationFrame(frame);
   }
 
+  // The original Legacy predates Free Roam and portable memories. Do not change the live keys
+  // until the outgoing Eye is home, its visit receipts have settled, and the target is still ours.
+  async function checkedChange(op, target) {
+    if (!root.EYES_WEB) return op === 'switch' ? requestSwitch(target) : requestAwaken();
+    try {
+      const b = blocked(); if (b) return { ok: false, why: b };
+      if (!root.EyesRoam?.where || !root.EyesLife?.prepareTrade || !root.EyesExchange?.verifyLegacyTarget) return { ok: false, why: 'network' };
+      const from = idFor(dnaOf(capture()));
+      if (!(await root.EyesRoam.where()).home) return { ok: false, why: 'away' };
+      await root.EyesLife.prepareTrade();
+      if (op === 'switch' && !(await root.EyesExchange.verifyLegacyTarget('ey-' + target.slice(1)))) return { ok: false, why: 'ownership' };
+      if (!(await root.EyesRoam.where()).home) return { ok: false, why: 'away' };
+      if (idFor(dnaOf(capture())) !== from) return { ok: false, why: 'busy' };
+      permit = op === 'switch' ? 'switch:' + target : 'awaken';
+      return op === 'switch' ? requestSwitch(target) : requestAwaken();
+    } catch (e) { return { ok: false, why: e?.code === 'away' ? 'away' : 'network' }; }
+    finally { permit = null; }
+  }
   function summon(rec) {
     const b = blocked(); if (b) return { ok: false, why: b };
     const from = active(), fromDna = from ? grown(from) : null, toDna = grown(rec);
     if (!toDna) return { ok: false, why: 'missing' };
     if (root.EyesSocial && EyesSocial.close) EyesSocial.close();
-    playSummon(fromDna, toDna, 'switch', () => {
-      const r = requestSwitch(rec.id);
+    playSummon(fromDna, toDna, 'switch', async () => {
+      toast('Checking your Eye and its memories…');
+      const r = await checkedChange('switch', rec.id);
       if (r.ok) reload(); else { hideHome = false; kick(); const o = $('lgSummon'); if (o) o.remove(); toast(WHY[r.why] || "Couldn't do that right now."); }
     });
     return { ok: true };
@@ -623,8 +657,9 @@
     if (!canAwaken()) return { ok: false, why: 'locked' };
     const from = active();
     if (root.EyesSocial && EyesSocial.close) EyesSocial.close();
-    playSummon(from ? grown(from) : null, null, 'awaken', () => {
-      const r = requestAwaken();
+    playSummon(from ? grown(from) : null, null, 'awaken', async () => {
+      toast('Checking your Eye and its memories…');
+      const r = await checkedChange('awaken');
       if (r.ok) reload(); else { hideHome = false; kick(); const o = $('lgSummon'); if (o) o.remove(); toast(WHY[r.why] || "Couldn't do that right now."); }
     });
     return { ok: true };
@@ -836,12 +871,15 @@
     document.body.appendChild(b);
     addEventListener('haven:dna', () => { if (has()) b.remove(); });
     if (root.EYES_WEB && root.HavenAwakening && !HavenAwakening.open) {
-      const inst = $('install');
-      if (!inst || inst.hidden) {
+      const start = () => {
+        const inst = $('install');
+        if (has() || !st.awakening || HavenAwakening.open || (inst && !inst.hidden)) return;
         const w = $('welcome'); if (w) w.hidden = true;
         document.documentElement.classList.remove('eyes-pre');
         HavenAwakening.start();
-      }
+      };
+      start();
+      $('installAnyway')?.addEventListener('click', () => setTimeout(start, 0), { once: true });
     }
   }
   function onNewEye() {               // the awakening finished: register the newborn right away
