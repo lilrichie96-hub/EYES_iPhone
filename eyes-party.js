@@ -164,7 +164,7 @@
     if (!S.live && !S.ui) return;
     S.live = false; S.ended = true;
     clearInterval(S.pingTimer); S.q = []; S.cont = null;
-    cancelAim(true);
+    cancelAim(true); releaseStick(true);
     if (S.ui) { show('ended'); S.ui.endText.textContent = text; prompt(''); net(); }
     store('n', null);
     // the normal EYES screens come back by themselves a moment later
@@ -179,6 +179,14 @@
     return null;
   }
   function continuous(m) { return (m.t === 'sling' && m.phase === 'aim') || (m.t === 'stick' && !(m.xy && m.xy[0] === 0 && m.xy[1] === 0)); }
+  // 3.1: at most ONE aim/stick update waits behind the write in flight. Writes go out one at a time, so on a slow
+  // network (each write >100 ms) queued updates used to pile up and replay seconds late (the Shard Scramble
+  // "stuck at the edge" report). The newest position simply replaces a waiting older one.
+  function queueCont(m) {
+    const tail = S.q[S.q.length - 1];
+    if (tail && continuous(tail) && tail.t === m.t) { S.q[S.q.length - 1] = m; S.stats.coalesced++; }
+    else S.q.push(m);
+  }
   function send(m) {
     if (!S.live) return false;
     m.v = V;
@@ -186,12 +194,15 @@
       if (S.cont) S.stats.coalesced++;
       S.cont = m;
       const wait = Math.max(0, AIM_MS - (performance.now() - S.contAt));
-      if (!S.contTimer) S.contTimer = setTimeout(() => { S.contTimer = 0; if (S.cont) { S.q.push(S.cont); S.cont = null; S.contAt = performance.now(); pump(); } }, wait);
+      if (!S.contTimer) S.contTimer = setTimeout(() => { S.contTimer = 0; if (S.cont) { queueCont(S.cont); S.cont = null; S.contAt = performance.now(); pump(); } }, wait);
       return true;
     }
     // a discrete action supersedes any aim still waiting (a release carries its own aim and pull)
     if (S.cont && m.t === 'sling') S.cont = null;
-    else if (S.cont) { S.q.push(S.cont); S.cont = null; }
+    else if (S.cont) { queueCont(S.cont); S.cont = null; }
+    // 3.1: ...and an aim/stick still queued behind a slow write (a release, cancel or let-go of the same control)
+    const tail = S.q[S.q.length - 1];
+    if (tail && continuous(tail) && tail.t === m.t) { S.q.pop(); S.stats.coalesced++; }
     S.q.push(m);
     pump();
     return true;
@@ -364,10 +375,11 @@
     S.ui.pill.hidden = on || !S.live;
     document.documentElement.classList.toggle('eyes-party-open', !!on);
     if (on) { if (S.layout === 'slingshot') sizePad(); try { S.ui.min.focus({ preventScroll: true }); } catch (e) {} }
-    else cancelAim();
+    else { cancelAim(); releaseStick(); }
   }
   function closeUi() {
     if (!S.ui) return;
+    releaseStick(!S.live);
     S.ui.root.remove(); S.ui.pill.remove(); S.ui = null; S.open = false;
     document.documentElement.classList.remove('eyes-party-open');
   }
@@ -386,6 +398,7 @@
     S.ui.leave.hidden = S.leaving || name === 'ended' || !S.live;
     if (name === 'slingshot') requestAnimationFrame(sizePad);
     if (name !== 'slingshot') cancelAim();
+    if (name !== 'joystick') releaseStick();
   }
   function results(p, title) {
     const r = S.ui.results; r.replaceChildren();
@@ -573,13 +586,30 @@
       let x = (e.clientX - r.left) / r.width * 2 - 1, y = (e.clientY - r.top) / r.height * 2 - 1;
       const l = Math.hypot(x, y); if (l > 1) { x /= l; y /= l; }
       knob.style.transform = 'translate(' + (x * 60) + 'px,' + (y * 60) + 'px)';
-      send({ t: 'stick', xy: [+x.toFixed(3), +(-y).toFixed(3)] });
+      held = [+x.toFixed(3), +(-y).toFixed(3)];
+      send({ t: 'stick', xy: held.slice() });
     };
-    stick.addEventListener('pointerdown', (e) => { e.preventDefault(); drag = true; try { stick.setPointerCapture(e.pointerId); } catch (err) {} at(e); });
+    // 3.1: a thumb held perfectly still sends nothing, so repeat the held position once a second (the computer
+    // treats a long-silent stick as released, which protects against a lost let-go)
+    let held = null, keep = 0;
+    stick.addEventListener('pointerdown', (e) => { e.preventDefault(); drag = true; try { stick.setPointerCapture(e.pointerId); } catch (err) {} at(e);
+      clearInterval(keep); keep = setInterval(() => { if (drag && held) send({ t: 'stick', xy: held.slice() }); }, 1000); });
     stick.addEventListener('pointermove', (e) => { if (drag) at(e); });
-    const up = () => { if (!drag) return; drag = false; knob.style.transform = ''; send({ t: 'stick', xy: [0, 0] }); };
+    // 3.1.1: one release path. The keep-alive always stops; neutral is sent unless the session is already over.
+    const release = (silent) => {
+      clearInterval(keep); keep = 0;
+      if (!drag) return;
+      drag = false; held = null; knob.style.transform = '';
+      if (!silent) send({ t: 'stick', xy: [0, 0] });
+    };
+    const up = () => release(false);
     stick.addEventListener('pointerup', up); stick.addEventListener('pointercancel', up);
+    stick.addEventListener('lostpointercapture', up);   // capture lost without pointerup (system gesture, dialog)
+    S.stickRelease = release;
   }
+  // 3.1.1: a thumb on the stick when the app is hidden, the UI closes, the layout changes or the session ends
+  // never generates pointerup; without this the 1 s keep-alive would keep the Eye running in a pocket.
+  function releaseStick(silent) { if (S.stickRelease) S.stickRelease(silent); }
 
   // ---------------------------------------------------------------- animation loop (only while something is shown)
   let framing = false;
@@ -602,7 +632,7 @@
 
   // ---------------------------------------------------------------- lifecycle
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden) { cancelAim(); }
+    if (document.hidden) { cancelAim(); releaseStick(); }
     else { S.backoff = 1000; watch(); kickFrames(); if (S.live) send({ t: 'ping' }); }
   });
   root.addEventListener('online', () => { S.backoff = 1000; if (S.live || away()) stream(); });
