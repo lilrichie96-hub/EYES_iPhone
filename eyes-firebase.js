@@ -31,7 +31,8 @@
       if (!response.ok) {
         let detail = '';
         try { const body = await response.json(); detail = body.error?.message || body.error || ''; } catch (_) {}
-        throw error('Eye Contact service returned ' + response.status + (detail ? ': ' + String(detail).slice(0, 80) : ''), response.status);
+        throw Object.assign(error('Eye Contact service returned ' + response.status + (detail ? ': ' + String(detail).slice(0, 80) : ''), response.status),
+          { denied: response.status === 403 || /permission denied/i.test(String(detail)), limited: /TOO_MANY_ATTEMPTS|QUOTA_EXCEEDED/i.test(String(detail)) });
       }
       return await response.json();
     } catch (e) {
@@ -51,6 +52,8 @@
       data = await request(url + '?key=' + apiKey, { method:'POST',
         headers:{'Content-Type':saved ? 'application/x-www-form-urlencoded' : 'application/json'},body:form });
     } catch(e) {
+      // 6.8.4: "too many attempts" is a wait, not a rejected sign-in; pairing keeps its place and tries again.
+      if(e.limited) throw Object.assign(error('Sign-in is busy; trying again',0),{code:'offline',kind:'rate-limit',phase:'authentication',onlineHint:navigator.onLine});
       if(e.status >= 400 && e.status < 500 && e.status !== 408 && e.status !== 429) {
         throw Object.assign(error('Saved device sign-in could not be renewed',e.status), {code:'denied',kind:'authentication',phase:'authentication'});
       }
@@ -74,6 +77,47 @@
     return pendingAuth;
   }
 
+  // 6.8.4: friendships must never starve pairing. A WebView allows six HTTP/1.1
+  // connections to one host, and every live Eye Contact stream holds one for good. At most three friend rooms listen at once;
+  // Eyes Party and Eye Exchange may add one each, so a request always has a connection. With more friends than that,
+  // rooms take turns: a turn lasts 20 s (30 s for a friend you are actively in touch with, who goes before anyone who
+  // hasn't already waited 30 s: nobody is shut out), and
+  // the mailbox replays what was missed (receivers already deduplicate). Sending never waits for a turn. With three friends or fewer nothing changes.
+  const turns = (() => {
+    const MAX = 3, TURN_MS = 20000, BUSY_MS = 30000, PATIENCE_MS = 30000, SOON_MS = 5000, held = new Set(), waiting = [];
+    let timer = 0;
+    const busy = (x) => { try { return !!x.engaged(); } catch (e) { return false; } };
+    function pump() {
+      clearTimeout(timer); timer = 0;
+      while (held.size < MAX && waiting.length) {
+        const late = Date.now() - waiting[0].asked >= PATIENCE_MS, i = late ? 0 : Math.max(0, waiting.findIndex(busy)), w = waiting.splice(i, 1)[0];
+        w.since = Date.now(); held.add(w); w.grant(true);
+      }
+      if (!waiting.length) return;
+      const urgent = waiting.some(busy), now = Date.now();
+      const spare = [...held].filter((h) => h.yield && now - h.since >= (busy(h) ? BUSY_MS : urgent ? SOON_MS : TURN_MS))
+        .sort((a, b) => busy(a) - busy(b) || a.since - b.since)[0];
+      if (spare) { const y = spare.yield; spare.yield = null; y(); }
+      timer = setTimeout(pump, 1000);
+    }
+    return {
+      pump,
+      // resolves to a turn, or null when the room stopped listening while it waited
+      take(signal, engaged) {
+        return new Promise((resolve) => {
+          const turn = { engaged: engaged || (() => false), asked: Date.now(), since: 0, yield: null, grant: null };
+          const abort = () => { const i = waiting.indexOf(turn); if (i >= 0) { waiting.splice(i, 1); resolve(null); } };
+          turn.grant = () => { signal.removeEventListener('abort', abort); resolve(turn); };
+          if (signal.aborted) return resolve(null);
+          signal.addEventListener('abort', abort, { once: true });
+          waiting.push(turn); pump();
+        });
+      },
+      release(turn) { if (held.delete(turn)) pump(); },
+      state: () => ({ listening: held.size, waiting: waiting.length })
+    };
+  })();
+
   function channel(room, joined) {
     if (!/^haven_link_[0-9a-f]{44}$/.test(room)) throw Error('Invalid Eye Contact room');
     const side = joined ? 'guest' : 'host', other = joined ? 'host' : 'guest';
@@ -87,7 +131,9 @@
       for (let attempt = 0; attempt < 3; attempt++) {
         try { await put(path, user, value); return user; }
         catch (e) {
-          if (e.status === 401 && attempt === 0) {
+          // 6.8.4: Firebase answers 401 for a RULES denial too. That says nothing about this phone's sign-in, which
+          // computer pairing shares: discarding it here made one unreachable friend room keep signing pairing out.
+          if (e.status === 401 && !e.denied && attempt === 0) {
             invalidateAccessToken(user.token);
             user = await session();
             continue;
@@ -117,17 +163,24 @@
       localStorage.setItem(key, String(slot));
       await writeWithRecovery('mail/' + side + '/' + slot, { id: nonce, body: payload, at: { '.sv': 'timestamp' } }, user);
     }
-    async function listen(signal, onReady, onMessage) {
+    // resolves 'turn' when it made room for another friend's stream (see turns above); the caller just listens again
+    async function listen(signal, onReady, onMessage, engaged) {
+      await ready();
+      if (signal.aborted) return;
+      const turn = await turns.take(signal, engaged);
+      if (!turn) return;
+      try {
       const user = await ready();
       if (signal.aborted) return;
-      await new Promise((resolve, reject) => {
+      return await new Promise((resolve, reject) => {
         const source = new EventSource(endpoint('mail/' + other, user));
         let chain = Promise.resolve(), closed = false;
         const renewal = setTimeout(() => finish(), Math.max(1000, user.until - Date.now() - 110000));
-        function finish(problem) {
+        turn.yield = () => finish(null, 'turn');
+        function finish(problem, why) {
           if (closed) return;
           closed = true; source.close(); clearTimeout(renewal); signal.removeEventListener('abort', stop);
-          if (problem) reject(problem); else resolve();
+          if (problem) reject(problem); else resolve(why);
         }
         const stop = () => finish();
         signal.addEventListener('abort', stop, { once: true });
@@ -149,9 +202,10 @@
         source.addEventListener('put', receive);
         source.addEventListener('patch', receive);
       });
+      } finally { turn.yield = null; turns.release(turn); }
     }
     return { publish, listen, ready };
   }
   // 4.9 Eye Exchange uses the same project and the same anonymous device session
-  root.EyesFirebase = { channel, session, project, invalidateAccessToken };
+  root.EyesFirebase = { channel, session, project, invalidateAccessToken, turns };
 })(window);

@@ -48,7 +48,7 @@
     target: null, devices: {}, presence: {}, P: null, readyP: null, ready: '', abort: null,
     pull: null, aim: { x: 0, y: -1 }, tension: 0, ticks: 0,
     fire: null, rebound: null, arrive: null, pulses: [], trail: [], note: '', away: null,
-    pollTimer: 0, recallTimer: 0, waitUntil: 0, pairInfo: null, pairAbort: null, gentleHaptics: false,
+    pollTimer: 0, recallTimer: 0, pollSeq: 0, unreachable: false, layoutKey: '', layoutSeen: '', layoutAt: 0, layoutDue: true, musicAt: -1e9, report: '', waitUntil: 0, pairInfo: null, pairAbort: null, gentleHaptics: false,
     stats: { opened: 0, launched: 0, rebounds: 0, recalls: 0, arrivals: 0, cancels: 0 }
   };
   // a small spring body for his pose
@@ -135,8 +135,12 @@
           <button type="button" class="sl-btn sl-aim">Aim with camera</button>
         </div>
         <div class="sl-links"><button type="button" class="sl-link sl-pairbtn">Pair a computer</button><button type="button" class="sl-link sl-yardbtn">Visit a Shared Backyard</button><button type="button" class="sl-link sl-details-main">Connection details</button></div>
+        <div class="sl-diagnostics" hidden>
+          <p class="sl-report-summary" role="status"></p>
+          <textarea class="sl-report-main" aria-label="Connection diagnostic report" readonly></textarea>
+          <button type="button" class="sl-link sl-copy-report">Copy report</button>
+        </div>
       </div>
-      <textarea class="sl-report-main" aria-label="Connection diagnostic report" readonly hidden style="width:100%;min-height:12em;font-size:12px;user-select:text"></textarea>
       <div class="sl-card sl-pair" hidden>
         <p class="sl-eyebrow">Pair a computer</p>
         <div class="sl-pair-body"></div>
@@ -147,8 +151,12 @@
         <button type="button" class="sl-btn primary sl-recall">Call him home</button>
         <button type="button" class="sl-link sl-journal">His journal</button>
         <button type="button" class="sl-link sl-details">Connection details</button>
-        <textarea class="sl-report" aria-label="Connection diagnostic report" readonly hidden style="width:100%;min-height:12em;font-size:12px;user-select:text"></textarea>
         <button type="button" class="sl-socket" aria-label="Call him home"></button>
+      </div>
+      <div class="sl-info" role="group" aria-label="Connection details" hidden>
+        <p class="sl-eyebrow">Connection details</p>
+        <p class="sl-info-summary" role="status"></p>
+        <div class="sl-info-actions"><button type="button" class="sl-link sl-info-copy">Copy report</button><button type="button" class="sl-link sl-info-close">Close</button></div>
       </div>`;
     document.body.appendChild(root_);
     S.el = root_;
@@ -160,8 +168,21 @@
     root_.querySelector('.sl-recall').addEventListener('click', (e) => { e.stopPropagation(); recall(); });
     root_.querySelector('.sl-socket').addEventListener('click', (e) => { e.stopPropagation(); recall(); });
     root_.querySelector('.sl-journal').addEventListener('click', (e) => { e.stopPropagation(); if (root.EyesJournal) EyesJournal.open('lately'); });   // 5.3
-    root_.querySelector('.sl-details-main').addEventListener('click',async()=>{const area=root_.querySelector('.sl-report-main');area.hidden=false;area.value=JSON.stringify({ui:{state:S.state,note:S.note,bootError:S.bootError ? {code:S.bootError.code,kind:S.bootError.kind,phase:S.bootError.phase,status:S.bootError.status} : null},...await R().diagnostics()},null,2);area.focus();area.select();});
-    root_.querySelector('.sl-details').addEventListener('click',async()=>{const area=root_.querySelector('.sl-report');area.hidden=false;area.value=JSON.stringify({ui:{state:S.state,note:S.note},...await R().diagnostics()},null,2);area.focus();area.select();});
+    root_.querySelector('.sl-details-main').addEventListener('click',async()=>{
+      const panel=root_.querySelector('.sl-diagnostics'),area=root_.querySelector('.sl-report-main');
+      const report={ui:{state:S.state,note:S.note,bootError:S.bootError ? {code:S.bootError.code,kind:S.bootError.kind,phase:S.bootError.phase,status:S.bootError.status} : null},...await R().diagnostics()};
+      const last=report.trace?.at(-1);
+      root_.querySelector('.sl-report-summary').textContent=last ? `Last request: ${last.operation || 'unknown'} · ${last.kind || last.response || 'response'}${last.status ? ' · HTTP '+last.status : ''}` : 'No request recorded yet.';
+      area.value=JSON.stringify(report,null,2);panel.hidden=false;area.scrollTop=0;
+    });
+    root_.querySelector('.sl-copy-report').addEventListener('click',async()=>{
+      const area=root_.querySelector('.sl-report-main'),button=root_.querySelector('.sl-copy-report');
+      try {await navigator.clipboard.writeText(area.value);button.textContent='Copied';}
+      catch (_) {area.focus();area.select();button.textContent=document.execCommand?.('copy') ? 'Copied' : 'Select and copy the report';}
+    });
+    root_.querySelector('.sl-details').addEventListener('click', (e) => { e.stopPropagation(); if (closeInfo()) return; openInfo(); });
+    root_.querySelector('.sl-info-close').addEventListener('click', (e) => { e.stopPropagation(); closeInfo(); });
+    root_.querySelector('.sl-info-copy').addEventListener('click', (e) => { e.stopPropagation(); copyReport(e.currentTarget); });
     const c = root_.querySelector('.sl-catch');
     c.addEventListener('pointerdown', down);
     c.addEventListener('pointermove', move);
@@ -171,10 +192,55 @@
     requestAnimationFrame(() => root_.classList.add('sl-in'));
     return root_;
   }
+  // 6.8.4: the away view's own small panel. It used to be a raw, auto-selected textarea that landed on the dock and
+  // could not be put away. The summary is for reading; the full report is only ever copied.
+  async function openInfo() {
+    const box = S.el.querySelector('.sl-info'), epoch = S.epoch;
+    setText(box.querySelector('.sl-info-summary'), 'Checking…');
+    box.hidden = false;
+    const report = { ui: { state: S.state, note: S.note }, ...await R().diagnostics() };
+    if (epoch !== S.epoch || !S.el) return;
+    S.report = JSON.stringify(report, null, 2);
+    const last = report.trace?.at(-1), L = { home: 'At home', departing: 'Leaving', exploring: 'Exploring', returning: 'Coming home', reconnecting: 'Reconnecting' };
+    setText(box.querySelector('.sl-info-summary'), (L[phase()] || '') + (last ? ` · last check: ${last.operation || 'connection'} · ${last.result || last.kind || last.response || 'ok'}${last.status ? ' · HTTP ' + last.status : ''}`.replace(/_/g, ' ') : ''));
+  }
+  function closeInfo() {
+    const box = S.el && S.el.querySelector('.sl-info');
+    if (!box || box.hidden) return false;
+    box.hidden = true; setText(box.querySelector('.sl-info-copy'), 'Copy report');
+    return true;
+  }
+  async function copyReport(button) {
+    let ok = false;
+    try { await navigator.clipboard.writeText(S.report); ok = true; }
+    catch (_) {                                        // an off-screen field, gone again at once
+      const t = el('textarea', { readonly: '', 'aria-hidden': 'true' });
+      t.value = S.report; t.style.cssText = 'position:fixed;left:-9999px;top:0;width:1px;height:1px;opacity:0';
+      document.body.append(t); t.select();
+      try { ok = !!document.execCommand('copy'); } catch (e) {}
+      t.remove();
+    }
+    setText(button, ok ? 'Copied' : 'Could not copy');
+  }
+  const setText = (node, text) => { if (node.textContent !== text) node.textContent = text; };
+  // 6.8.4: where he is, in one word. The machine's own states (STATES above) stay the only thing that moves.
+  //   home -> departing -> exploring <-> reconnecting -> returning -> home
+  function phase() {
+    const st = S.state;
+    if (st === 'SLING_HOLD' || st === 'SLING_FIRE') return 'departing';
+    if (st === 'AWAY') return S.uncertain || S.unreachable ? 'reconnecting' : 'exploring';
+    if (st === 'RECALL' || st === 'ARRIVE') return 'returning';
+    return 'home';
+  }
+  // Idempotent: called with the same facts it changes nothing, so a heartbeat can't disturb the screen.
   function syncDom() {
     const e = S.el;
     if (!e) return;
     const st = S.state, away = st === 'AWAY' || st === 'RECALL';
+    S.layoutDue = true;                                // re-checked on the next painted frame; moved only if it must
+    const D = document.documentElement.dataset;
+    if (away) { if (D.eyeAway !== '1') D.eyeAway = '1'; } else { delete D.eyeAway; closeInfo(); }
+    if (e.dataset.phase !== phase()) e.dataset.phase = phase();
     e.classList.toggle('sl-away-mode', away || st === 'ARRIVE');
     e.querySelector('.sl-main').hidden = !(st === 'SLING_OPEN' || st === 'SLING_PULL' || st === 'SLING_HOLD' || st === 'SLING_REBOUND');
     e.querySelector('.sl-pair').hidden = st !== 'PAIRING';
@@ -187,13 +253,14 @@
     launch.disabled = busy || !S.target;
     const rb = e.querySelector('.sl-recall');
     rb.disabled = st === 'RECALL';
-    rb.textContent = st === 'RECALL' ? 'Calling him home…' : 'Call him home';
+    setText(rb, st === 'RECALL' ? 'Calling him home…' : 'Call him home');
     if (away) {
       const name = (S.away && S.away.name) || 'your computer';
       const yard = S.away && R() && R().isYard && R().isYard(S.away.device);          // 5.5: a friend's computer
-      e.querySelector('.sl-away-where').textContent = S.uncertain ? 'Checking his location…' : (yard ? 'Visiting ' : 'Exploring ') + name;
-      e.querySelector('.sl-away-where').title = S.uncertain ? 'Checking his location…' : (yard ? 'Visiting ' : 'Exploring ') + name;
-      e.querySelector('.sl-away-note').textContent = S.note || '';
+      const where = S.uncertain ? 'Checking his location…' : (yard ? 'Visiting ' : 'Exploring ') + name;
+      const w = e.querySelector('.sl-away-where'), n = e.querySelector('.sl-away-note');
+      setText(w, where); if (w.title !== where) w.title = where;
+      setText(n, S.note || ''); if (n.title !== (S.note || '')) n.title = S.note || '';
     }
   }
   function renderTargets() {
@@ -331,6 +398,8 @@
   function teardown() {
     S.epoch++; clearTimeout(S.recoveryTimer);
     clearTimeout(S.pollTimer); clearTimeout(S.recallTimer);
+    S.pollSeq++; S.unreachable = false; S.layoutKey = ''; S.report = '';
+    delete document.documentElement.dataset.eyeAway;
     if (S.el) { S.el.remove(); S.el = null; }
     S.pull = null; S.fire = null; S.arrive = null; S.rebound = null; S.pulses = []; S.trail = [];
     S.state = 'IDLE';
@@ -505,26 +574,35 @@
     syncDom();
     schedulePoll(20000);
   }
+  // One check in flight counts; an answer that arrives after he was called, came home or left again is dropped.
   function schedulePoll(msFor) {
     clearTimeout(S.pollTimer);
+    const seq = ++S.pollSeq, current = () => S.state === 'AWAY' && seq === S.pollSeq;
     S.pollTimer = setTimeout(async () => {
-      if (S.state !== 'AWAY') return;
+      if (!current()) return;
       if (document.hidden) return schedulePoll(20000);
-      try {
-        const w = await R().reconcile();
-        if (w.home) return arrive('returned');
-        S.uncertain=false; S.away={device:w.device,name:deviceName(w.device)};
-        S.note = w.leaseLeft < 0 ? 'Checking the expired visit safely…' : '';
-        syncDom();
-      } catch (e) {
-        S.note=connectionText(e); syncDom();
-      }
-      schedulePoll(25000);
+      let w = null, error = null;
+      try { w = await R().reconcile(); } catch (e) { error = e; }
+      if (!current()) return;
+      observe(w, error);
+      if (current()) schedulePoll(25000);
     }, msFor);
+  }
+  // The heartbeat. It becomes a transition only when the record says he is home; otherwise it may correct a word.
+  function observe(w, error) {
+    if (w && w.home) return arrive('returned');
+    const next = error ? { away: S.away, uncertain: S.uncertain, unreachable: true, note: connectionText(error) }
+      : { away: { device: w.device, name: deviceName(w.device) }, uncertain: false, unreachable: false, note: w.leaseLeft < 0 ? 'Checking the expired visit safely…' : '' };
+    if (S.uncertain === next.uncertain && S.unreachable === next.unreachable && S.note === next.note
+      && S.away && next.away && S.away.device === next.away.device && S.away.name === next.away.name) return;
+    if (next.away && S.away && S.away.device === next.away.device) next.away = Object.assign({}, S.away, next.away);
+    Object.assign(S, next);
+    syncDom();
   }
   async function recall() {
     if (S.state !== 'AWAY') return;
     go('RECALL', 'button');
+    clearTimeout(S.pollTimer); S.pollSeq++; closeInfo();
     S.stats.recalls++;
     S.pulseAt = 0;
     buzz(12);
@@ -537,14 +615,16 @@
       if (r.waiting) {
         const when = new Date(Date.now() + Math.max(0, r.until - R().now()) + 2000);
         S.note = (S.away && S.away.name ? S.away.name : 'Your computer') + ' isn’t answering. We can check again after ' + when.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) + '.';
+        S.unreachable = true;
         go('AWAY', 'waiting');
         clearTimeout(S.recallTimer);
-        S.recallTimer = setTimeout(() => { if (S.state === 'AWAY') schedulePoll(1); }, Math.max(1500, r.until - R().now() + 2500));
-        syncDom();
+        const again = Math.max(1500, r.until - R().now() + 2500);
+        S.recallTimer = setTimeout(() => { if (S.state === 'AWAY') schedulePoll(1); }, again);
+        schedulePoll(Math.min(again, 25000));
       }
     } catch (e) {
       if (S.state !== 'RECALL') return;
-      S.note=connectionText(e); S.uncertain=e.code==='uncertain';
+      S.note=connectionText(e); S.uncertain=e.code==='uncertain'; S.unreachable=true;
       go('AWAY', 'recall-failed');
       syncDom(); schedulePoll(2000);
     }
@@ -552,7 +632,8 @@
   function arrive(why) {
     clearTimeout(S.pollTimer); clearTimeout(S.recallTimer);
     if (!go('ARRIVE', why)) return;
-    S.stats.arrivals++; S.uncertain=false;
+    S.pollSeq++;
+    S.stats.arrivals++; S.uncertain=false; S.unreachable=false;
     S.note = '';
     const g = S.g;
     S.arrive = { t: ms(), from: g ? -(g.h * 0.49 + g.size * 2.2) : -500, dur: motion() ? (S.gentle ? 900 : 760) : 300 };
@@ -911,50 +992,64 @@
     return low ? 6 : 10;
   }
 
-  // 5.5 (owner-reported): while music plays, the launcher writes the song title and artist under the Eye at
-  // h*0.49 + size*1.37, exactly where the away caption used to sit. Give each its own place: the away card goes
-  // below the song lines; if that would run into the dock (small screens, landscape), it moves beside the Eye.
-  function musicLines() {
-    const m = document.getElementById('music');
-    if (!m || m.hidden || !m.classList.contains('shown')) return null;
-    const t = document.getElementById('track'), a = document.getElementById('artist');
-    if (!t || !t.textContent) return null;
-    const rt = t.getBoundingClientRect(), ra = a && a.textContent ? a.getBoundingClientRect() : rt;
-    return rt.height ? { top: rt.top, bottom: Math.max(rt.bottom, ra.bottom) } : null;
+  // 5.5 (owner-reported): while music plays, the launcher writes the song title and artist under the Eye, exactly
+  // where the away caption sits. Give each its own place: below the song lines, or, when that would run into the
+  // dock (small screens, landscape), the caption above the Eye / the whole card beside it.
+  // 6.8.4: the place is decided from things that don't move by themselves (the screen, the dock, the Eye's resting
+  // size, whether there is music), always measured in the SAME arrangement, and only when one of them changed.
+  // Before, each painted frame measured whatever arrangement the last one had left. The split arrangement is shorter
+  // than the stacked one, so on many phones each looked like the better choice from the other and they alternated.
+  const MUSIC_LINGER_MS = 12000;           // a banner hides the song lines for a few seconds: that isn't music ending
+  function musicShown(t) {
+    const m = document.getElementById('music'), track = document.getElementById('track');
+    if (m && !m.hidden && m.classList.contains('shown') && track && track.textContent) S.musicAt = t;
+    return t - S.musicAt < MUSIC_LINGER_MS;
   }
-  function placeAway(card, H, size) {
-    const music = musicLines();
-    const cap = card.querySelector('.sl-away-cap');
-    const dock = document.getElementById('dock');
-    const floor = dock && dock.getBoundingClientRect().height ? dock.getBoundingClientRect().top - 8 : innerHeight - 8;
-    const landscape = innerWidth > innerHeight && innerWidth > 520;
+  function placeAway(card, H, t) {
+    const music = musicShown(t);
+    const now = [innerWidth, innerHeight, Math.round(H.x), Math.round(H.y), music].join();
+    if (!S.layoutDue && now === S.layoutSeen && t - S.layoutAt < 500) return;       // the dock may still be filling
+    S.layoutDue = false; S.layoutSeen = now; S.layoutAt = t;
+    const size = Math.min(H.x * 2 * 0.235, 101, H.y / 0.49 * 0.125);         // the Eye at rest (launcher.js draw())
+    const dock = document.getElementById('dock'), db = dock && dock.getBoundingClientRect();
+    const floor = Math.round(db && db.height ? db.top - 8 : innerHeight - 8);
     const battle = !!card.querySelector('.yb-live');              // 5.5: a battle invitation or a battle in progress
+    const key = [now, floor, battle, !!card.querySelector('.yb-card')].join();
+    if (!battle && key === S.layoutKey) return;
+    S.layoutKey = key;
+    const cap = card.querySelector('.sl-away-cap');
     const reset = () => { cap.style.position = cap.style.left = cap.style.top = cap.style.width = ''; };
+    card.classList.remove('sl-away-snug');
     const mode = (m) => { for (const k of ['sl-away-side', 'sl-away-split', 'sl-away-panel']) card.classList.toggle(k, k === m); };
+    S.el.style.setProperty('--sl-eye-x', H.x + 'px'); S.el.style.setProperty('--sl-eye-y', H.y + 'px');
+    document.documentElement.style.setProperty('--away-eye-y', H.y + 'px');
+    document.documentElement.style.setProperty('--away-eye-right', (innerWidth - H.x - size * 1.4) + 'px');
+    const sock = card.querySelector('.sl-socket');
+    sock.style.left = (H.x - size) + 'px'; sock.style.top = (H.y - size) + 'px'; sock.style.width = sock.style.height = size * 2 + 'px';
     if (card.querySelector('.yb-resonance.yb-live')) {
-      // A controller is a stable touch surface. Do not clear its scroll constraint
-      // to measure it every launcher frame, or move it when a choice adds a hint.
       mode('sl-away-panel');reset();
       card.style.left='50%';card.style.width=Math.max(180,Math.min(innerWidth-24,460))+'px';
       card.style.top='max(12px, env(safe-area-inset-top, 0px))';
       card.style.maxHeight='calc('+floor+'px - max(12px, env(safe-area-inset-top, 0px)))';
       return;
     }
-    card.classList.toggle('sl-away-music', !!music);
-    const below = music ? music.bottom + 10 : H.y + size * 1.35;
-    const sock = card.querySelector('.sl-socket'), sd = sock ? sock.style.display : '';
-    if (sock) sock.style.display = 'none';           // measure the card, not the (invisible) tap-to-recall socket
+    card.classList.toggle('sl-away-music', music);
+    const landscape = innerWidth > innerHeight && innerWidth > 520;
+    // always measure the stacked card, in its own width, whatever is on screen now
+    mode(null); reset();
+    card.style.maxHeight = card.style.left = card.style.width = '';
+    const sd = sock.style.display;
+    sock.style.display = 'none';                                  // the card, not the (invisible) tap-to-recall socket
     const hgt = card.scrollHeight || 120;
-    if (sock) sock.style.display = sd;
-    if (!music && !battle && below + hgt <= floor) {               // as always: the whole card under the empty socket
-      mode(null); reset();
-      card.style.maxHeight = '';
-      card.style.left = card.style.width = '';
+    sock.style.display = sd;
+    const songs = H.y + size * 1.46 + 48;                         // the lowest the song title and artist ever reach
+    const below = music ? songs : H.y + size * 1.35;
+    if (!music && !battle && below + hgt <= floor) {              // as always: the whole card under the empty socket
       card.style.top = below + 'px';
       return;
     }
     if (landscape) {                                              // beside the Eye, clear of the song lines and the dock
-      mode('sl-away-side'); reset();
+      mode('sl-away-side');
       card.style.left = (H.x + size * 1.55) + 'px';
       card.style.width = Math.max(180, Math.min(280, innerWidth - (H.x + size * 1.55) - 12)) + 'px';
       card.style.top = Math.max(8, Math.min(floor - hgt, H.y - hgt / 2)) + 'px';
@@ -962,10 +1057,9 @@
       return;
     }
     if (battle) {                                                 // a compact panel in the largest free band (it may cover the empty socket)
-      mode('sl-away-panel'); reset();
-      card.style.left = card.style.width = '';
+      mode('sl-away-panel');
       const top0 = Math.max(8, H.y - size * 1.55);
-      const bands = music ? [[top0, music.top - 8], [music.bottom + 8, floor]] : [[top0, floor]];
+      const bands = music ? [[top0, H.y + size * 1.37 - 8], [songs, floor]] : [[top0, floor]];
       const band = bands.sort((p, q) => (q[1] - q[0]) - (p[1] - p[0]))[0];
       const h = Math.min(hgt, band[1] - band[0]);
       card.style.maxHeight = (band[1] - band[0]) + 'px';
@@ -974,18 +1068,21 @@
     }
     // portrait, music (or not enough room): the caption above the Eye, the buttons in a row underneath
     mode('sl-away-split');
-    card.style.maxHeight = '';
-    card.style.left = card.style.width = '';
-    const rows = card.offsetHeight || 48;
-    const cardTop = Math.max(below - 2, Math.min(below + 2, floor - rows));
-    card.style.top = cardTop + 'px';
-    // the card is translated (-50%), which makes it the containing block: place the caption relative to the card
-    const w = Math.min(320, innerWidth - 40), cw = card.offsetWidth || w;
-    const capTop = Math.max(8, H.y - size * 1.45 - (cap.offsetHeight || 40));
     cap.style.position = 'absolute';
+    let rows = card.offsetHeight || 48;
+    const snug = Math.min(below, H.y + size * 1.1) + rows > floor;         // a short screen: one row, or it meets the dock
+    card.classList.toggle('sl-away-snug', snug);
+    if (snug) rows = card.offsetHeight || 40;
+    const cardTop = Math.max(H.y + size * 1.1, Math.min(below, floor - rows));
+    card.style.top = cardTop + 'px';
+    // the card is translated (-50%), which makes it the containing block: place the caption relative to the card.
+    // Its first line keeps its place; a note underneath grows down towards the empty socket, never up.
+    const w = Math.min(320, innerWidth - 40), cw = card.offsetWidth || w;
     cap.style.width = w + 'px';
     cap.style.left = ((cw - w) / 2) + 'px';
-    cap.style.top = (capTop - cardTop) + 'px';
+    const clock = document.getElementById('timeBlock'), cb = clock && clock.getBoundingClientRect();
+    const high = Math.max(8, H.y - size * 1.45 - 40, Math.min(cb && cb.height ? cb.bottom + 6 : 0, H.y - size * 1.1 - 18));
+    cap.style.top = (high - cardTop) + 'px';
   }
   // ---------------------------------------------------------------- painting into the Eye's canvas
   function frame(ctx, g) {
@@ -995,11 +1092,10 @@
     // keep the away card under the empty socket, and out of the way of panels
     if (S.el) {
       const blocked = (() => { const h = host(); return h ? h.blocked() : ''; })();
-      S.el.style.visibility = blocked && (st === 'AWAY' || st === 'RECALL') ? 'hidden' : '';
+      const vis = blocked && (st === 'AWAY' || st === 'RECALL') ? 'hidden' : '';
+      if (S.el.style.visibility !== vis) S.el.style.visibility = vis;
       const card = S.el.querySelector('.sl-away');
-      if (card && !card.hidden) placeAway(card, H, size);
-      const sock = S.el.querySelector('.sl-socket');
-      if (sock) { sock.style.left = (H.x - size) + 'px'; sock.style.top = (H.y - size) + 'px'; sock.style.width = sock.style.height = size * 2 + 'px'; }
+      if (card && !card.hidden) placeAway(card, H, t);
     }
     ctx.save();
     if (st === 'SLING_OPEN' || st === 'SLING_PULL' || st === 'SLING_HOLD' || st === 'SLING_REBOUND' || st === 'SLING_FIRE' || st === 'SLING_CLOSING') paintSling(ctx, g, H, st, t);
@@ -1124,6 +1220,7 @@
     if (S.state === 'SLING_PULL') { cancelPull(); return true; }
     if (S.state === 'SLING_OPEN' || S.state === 'SLING_REBOUND') { close('back'); return true; }
     if (S.state === 'SLING_HOLD' || S.state === 'SLING_FIRE' || S.state === 'ARRIVE' || S.state === 'SLING_CLOSING') return true;   // a beat; it ends by itself
+    if (closeInfo()) return true;
     return false;                                          // away: Back belongs to the launcher
   }
   function interrupt(reason) {
@@ -1138,6 +1235,7 @@
   document.addEventListener('visibilitychange', resume);
   addEventListener('online',resume);
   addEventListener('pageshow',resume);
+  addEventListener('resize', () => { S.layoutDue = true; redraw(); });
 
   // A network event is not evidence of a departure. Keep a last-confirmed-home Eye
   // visible while observing; only a known remote visit or uncertain commit claims AWAY.
@@ -1193,7 +1291,8 @@
     open: (code) => (root.EyesAbility ? EyesAbility.launch('slingshot', code ? 'code' : 'api') && (code ? setTimeout(() => handleCode(code), 80) : true) : false),
     state: () => S.state,
     connectionReport:()=>R().diagnostics(),
-    diagnostics: () => ({ state: S.state, target: S.target, ready: S.ready, tension: Math.round(S.tension * 100) / 100, away: S.away, note: S.note, devices: Object.keys(S.devices).length, stats: { ...S.stats } }),
+    phase,
+    diagnostics: () => ({ state: S.state, phase: phase(), target: S.target, ready: S.ready, tension: Math.round(S.tension * 100) / 100, away: S.away, note: S.note, devices: Object.keys(S.devices).length, stats: { ...S.stats } }),
     // test-only hooks (not reachable from any screen)
     _pull: (dx, dy) => { if (S.state === 'SLING_OPEN' && S.g) { const g = S.g; down({ clientX: g.cx, clientY: g.cy, pointerId: 99, preventDefault() {}, target: { setPointerCapture() {} } }); move({ clientX: g.cx + dx, clientY: g.cy + dy, pointerId: 99 }); return true; } return false; },
     _release: () => up({ pointerId: 99 }),

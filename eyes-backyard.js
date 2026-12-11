@@ -208,7 +208,7 @@
   function close(){S.open=false;if(panel)panel.hidden=true;if(away())satellite?.focus();else if(focusBack?.isConnected)focusBack.focus();render();}
   function render(){
     if(!document.body)return;build();const a=away();satellite.hidden=!a;panel.hidden=!S.open||!a;satellite.setAttribute('aria-expanded',String(S.open));
-    satellite.textContent=active()?(!S.battle.doc.acc?.[S.battle.side]?'◎ Battle invitation':'◎ Battle controls'):'◎ Backyard';
+    const label=active()?(!S.battle.doc.acc?.[S.battle.side]?'◎ Battle invitation':'◎ Battle controls'):'◎ Backyard';if(satellite.textContent!==label)satellite.textContent=label;
     if(!S.open||!a)return;
     const key=JSON.stringify([S.dev,S.myKey,S.lobby,S.battle,S.error,S.notice,S.sending,S.choice,!!S.request]);if(view===key)return;view=key;
     const focus=document.activeElement?.dataset.action,scroll=body.scrollTop;body.replaceChildren();

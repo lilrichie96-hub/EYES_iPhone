@@ -173,7 +173,9 @@
   async function inspect(code) {
     const pid = parseCode(code);
     if (!pid) throw err("That isn't an EYES pairing code", 'badcode');
-    const me = await session();
+    let me;
+    try { me = await session(); }
+    catch (e) { trace({operation:'authentication',...safeProblem(e)}); throw e; }
     const { data } = await call('GET', 'pair/' + pid);
     if (!data || !data.dev) throw err('That code has expired. Start pairing again on the computer.', 'expired');
     if (data.exp < now() - 2000 || data.claim) throw err(data.claim ? 'That code was already used. Start again on the computer.' : 'That code has expired. Start pairing again on the computer.', 'expired');
@@ -329,6 +331,10 @@
           s=await read(undefined,false);validate(s);
         }
       }
+      // 6.8.4: an answer that was already on its way when a launch or recall committed is older than what this phone
+      // knows. Ask again rather than undo the move; the server's fresh answer always wins.
+      const known=local().confirmed;
+      if(s.rec && known && known.cid===s.rec.creatureId && s.rec.generation<known.generation) {s=await read(undefined,false);validate(s);}
       const result=remember(s);trace({operation:'reconcile',result:result.home ? 'confirmed_home' : 'confirmed_away',generation:s.rec?.generation});return result;
     })().catch(e=>{trace({operation:'reconcile',...safeProblem(e)});throw e;}).finally(()=>{recovery=null;});
     return recovery;

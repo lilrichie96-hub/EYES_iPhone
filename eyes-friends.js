@@ -126,7 +126,7 @@
   class Channel {
     constructor(f) { this.f = f; this.key = null; this.topic = null; this.active = false; this.gen = 0; this.abort = null; this.retry = 0; this.connection = 'off'; this.seen = []; this.lastSend = 0; this.lastSentPulse = 0; this.lastIncomingPulse = 0; this.lastResonance = 0; this.lastProfile = 0; this.lastHello = 0;
       this.onlineSince = 0; this.probeAt = 0; this.probePending = false; this.lastAnswer = 0; this.engagedUntil = 0; this.wakeWait = null; }
-    engage() { this.engagedUntil = Date.now() + ENGAGED_MS; }
+    engage() { this.engagedUntil = Date.now() + ENGAGED_MS; try { EyesFirebase.turns.pump(); } catch (e) {} }
     async init() {
       const raw = unb64u(this.f.code.slice(4));
       if (raw.length !== 32) throw new Error('Invalid code');
@@ -231,19 +231,22 @@
     async listen(g) {
       while (this.active && g === this.gen) {
         const ctl = new AbortController(); this.abort = ctl;
+        let turn = false, denied = false;
         try {
-          await this.transport.listen(ctl.signal, () => {
+          turn = 'turn' === await this.transport.listen(ctl.signal, () => {
             if (this.active && g === this.gen) { this.retry = 0; this.setConn('online'); }
-          }, (id, message) => this.line(JSON.stringify({ event: 'message', id, message })));
+          }, (id, message) => this.line(JSON.stringify({ event: 'message', id, message })), () => Date.now() < this.engagedUntil);
         } catch (e) {
           if (!this.active || g !== this.gen) return;
+          denied = !!e.denied;                           // the room refused us: not a network blip, so ask rarely
         } finally {
           if (this.abort === ctl) this.abort = null;
-          if (this.active && g === this.gen) this.setConn('offline');
+          if (this.active && g === this.gen && !turn) this.setConn('offline');
         }
         if (!this.active || g !== this.gen) return;
+        if (turn) continue;                              // 6.8.4: it only made room for another friend; nothing is wrong
         this.retry = Math.min(6, this.retry + 1);
-        await new Promise((res) => { const t = setTimeout(() => { this.wakeWait = null; res(); }, Math.min(30000, 800 * 2 ** this.retry)); this.wakeWait = () => { clearTimeout(t); res(); }; });
+        await new Promise((res) => { const t = setTimeout(() => { this.wakeWait = null; res(); }, denied ? 120000 : Math.min(30000, 800 * 2 ** this.retry)); this.wakeWait = () => { clearTimeout(t); res(); }; });
       }
     }
     async line(text) {
@@ -496,29 +499,42 @@
     ch.publish({ ...ch.msg('profile'), p: json }, true).then((delivered) => {
       ch.profileSending = false;
       if (delivered) {
+        ch.profileFails = 0;
         f.sentProfile = json;
         f.sentProfileAt = Date.now();
         save();
       } else if (ch.active) {
-        // Do not mark a failed send as delivered. Retry while the app remains open.
-        clearTimeout(ch.profileT);
-        ch.profileT = setTimeout(() => sendProfile(f, true), 20000);
+        // Do not mark a failed send as delivered. Retry while the app remains open (6.8.4: ever more slowly,
+        // so a room that can't be reached doesn't keep competing with everything else for the connection).
+        retry();
       }
     }, () => {
       ch.profileSending = false;
-      if (ch.active) {
-        clearTimeout(ch.profileT);
-        ch.profileT = setTimeout(() => sendProfile(f, true), 20000);
-      }
+      if (ch.active) retry();
     });
+    function retry() {
+      ch.profileFails = Math.min(4, (ch.profileFails || 0) + 1);
+      clearTimeout(ch.profileT);
+      ch.profileT = setTimeout(() => sendProfile(f, true), 20000 * 2 ** (ch.profileFails - 1));
+    }
   }
 
   // ---------- the manager ----------
-  async function open(f) {
-    if (channels.has(f.code)) return channels.get(f.code);
-    const ch = new Channel(f); await ch.init(); channels.set(f.code, ch);
-    if (document.visibilityState === 'visible') ch.start();
-    return ch;
+  // 6.8.4: one channel per friend, always. Two overlapping opens used to make two, and the second hid the first from
+  // sleepAll()/remove(), leaving a stream nobody could close; so did removing a friend while its channel was opening.
+  const opening = new Map();
+  function open(f) {
+    if (channels.has(f.code)) return Promise.resolve(channels.get(f.code));
+    if (opening.has(f.code)) return opening.get(f.code);
+    const job = (async () => {
+      const ch = new Channel(f); await ch.init();
+      if (!st.friends.includes(f) && !st.upgrades.includes(f)) return ch;   // removed meanwhile: never starts
+      channels.set(f.code, ch);
+      if (document.visibilityState === 'visible') ch.start();
+      return ch;
+    })().finally(() => { opening.delete(f.code); });
+    opening.set(f.code, job);
+    return job;
   }
   function wakeAll() { channels.forEach((ch) => { if (!ch.active) ch.start(); else ch.hello(false); }); st.friends.forEach((f) => sendProfile(f, false)); }
   function sleepAll() { channels.forEach((ch) => { ch.away(); ch.stop(); }); }
