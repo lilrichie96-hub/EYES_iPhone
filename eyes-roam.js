@@ -41,7 +41,20 @@
   }
   async function session() { return fb().session(); }
   // Transport failures never prove that conditional headers are unsupported. Keep CAS intact.
-  let lastSuccess = 0, yardWarning = null;
+  let lastSuccess = 0, yardWarning = null, lastUid = null, lastAuthority = null;
+  let recoveryTrace = [];
+  try { const saved=JSON.parse(localStorage.getItem('eyes.roam.diagnostics.v1'));if(Array.isArray(saved))recoveryTrace=saved.slice(-24); } catch (_) {}
+  function trace(row) {
+    recoveryTrace=[...recoveryTrace,{at:Date.now(),...row}].slice(-24);
+    try {localStorage.setItem('eyes.roam.diagnostics.v1',JSON.stringify(recoveryTrace));} catch (_) {}
+  }
+  function safeProblem(e) {return {code:e?.code || 'error',kind:e?.kind || null,phase:e?.phase || null,status:e?.status || 0,response:e?.response || null};}
+  async function diagnostics() {
+    const hash=async value=>{if(!value || !crypto?.subtle)return null;try{return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(value)))).map(b=>b.toString(16).padStart(2,'0')).join('').slice(0,12);}catch(_){return null;}};
+    const c=local(), pending=c.pending;
+    return {build:root.EyesBuild?.version || '6.8.2',uid_fingerprint:await hash(lastUid),authority:lastAuthority,
+      cached:{away:!!c.away,confirmedHome:c.confirmed?.home===true,pending:pending ? {kind:pending.kind || null,stage:pending.stage || null,eg:pending.eg,age_ms:Date.now()-pending.at,until:pending.until || null} : null},trace:recoveryTrace};
+  }
   const check = (ctx) => {
     if (ctx?.signal?.aborted) throw err('Attempt cancelled', 'cancelled', {kind:'cancelled', phase:ctx.phase});
     if (ctx?.deadline && Date.now() >= ctx.deadline) throw err('Request timed out', 'offline', {kind:'timeout', phase:ctx.phase});
@@ -62,7 +75,9 @@
   async function call(method, path, body, opts = {}) {
     const ctx = opts.ctx || opts;
     check(ctx);
-    let user = await bounded(session(), ctx);
+    let user;
+    try {user=await bounded(session(),ctx);if(lastUid && lastUid!==user.uid)lastAuthority=null;lastUid=user.uid;}
+    catch(e) {trace({operation:'authentication',...safeProblem(e)});throw e;}
     for (let attempt = 0; attempt < 2; attempt++) {
       check(ctx);
       const started = Date.now(), phase = ctx.phase || path.split('/')[0];
@@ -83,6 +98,7 @@
         });
         data = await res.json();
       } catch (e) {
+        trace({operation:path.split('/')[0],method,conditional:!!(opts.etag || opts.ifMatch),status:res?.status || 0,phase,elapsed_ms:Date.now()-started,kind:e.name==='AbortError' ? 'timeout' : 'network'});
         if (ctx.signal?.aborted) throw err('Attempt cancelled', 'cancelled', {kind:'cancelled',phase});
         throw err(e.name === 'AbortError' ? 'Connection request timed out' : 'Could not reach EYES service', 'offline', {
           kind:e.name === 'AbortError' ? 'timeout' : e instanceof SyntaxError ? 'protocol' : 'network', phase, method, status:res?.status || 0,
@@ -90,6 +106,8 @@
         });
       } finally { clearTimeout(timer); ctx.signal?.removeEventListener('abort', abort); }
       const tag = res.headers.get('ETag');
+      const responseError=typeof data?.error==='string' && /^(Permission denied|Auth token is expired|Invalid auth token|Expired token)$/i.test(data.error) ? data.error : res.ok ? null : 'server_rejected';
+      if(path.startsWith('roam/')) trace({operation:'roam',method,conditional:!!(opts.etag || opts.ifMatch),status:res.status,etag_present:!!tag,response:responseError});
       if (res.ok) {
         lastSuccess = Date.now();
         const serverTime = Date.parse(res.headers.get('Date'));
@@ -100,7 +118,7 @@
       if (res.status === 401 && attempt === 0 && /expired|auth.*token/i.test(String(data?.error))) {
         fb().invalidateAccessToken(user.token); user = await bounded(session(), ctx); continue;
       }
-      if (res.status === 401 || res.status === 403) throw err(res.status === 401 ? 'Sign-in could not be renewed' : 'Service access was denied', 'denied', {kind:res.status === 401 ? 'authentication' : 'permission',status:res.status,phase});
+      if (res.status === 401 || res.status === 403) throw err('Service access was denied','denied',{kind:res.status===403 || /permission denied/i.test(String(data?.error)) ? 'permission' : 'authentication',status:res.status,phase,response:responseError});
       throw err('Service returned '+res.status, 'server', {status:res.status,phase});
     }
   }
@@ -223,14 +241,15 @@
   async function heartbeat(ctx) {
     const me = await bounded(session(),ctx);
     const sent = Date.now();
-    const r = await call('PUT', 'pres/' + me.uid + '/' + me.uid, { at: { '.sv': 'timestamp' }, on: true, v: root.EyesBuild?.version || '6.8.1' }, {ctx});
+    const r = await call('PUT', 'pres/' + me.uid + '/' + me.uid, { at: { '.sv': 'timestamp' }, on: true, v: root.EyesBuild?.version || '6.8.2' }, {ctx});
     learn(r.data && r.data.at, sent);
   }
 
   // ---------------------------------------------------------------- the record
-  async function read(ctx) {
+  async function read(ctx, conditional = true) {
     const me = await bounded(session(),ctx);
-    const r = await call('GET', 'roam/' + me.uid, undefined, { etag: true, ctx });
+    const r = await call('GET', 'roam/' + me.uid, undefined, { etag: conditional, ctx });
+    lastAuthority=r.data && !r.data.error ? {observed_at:Date.now(),home:r.data.activeDeviceId===me.uid,owner_matches:r.data.ownerUid===me.uid,creature_matches:r.data.creatureId===creatureId(),generation:r.data.generation,phase:r.data.phase,lease:r.data.leaseExpiresAt,updated:r.data.lastUpdatedAt} : null;
     return { rec: r.data, etag: r.etag, me: me.uid };
   }
   async function ensureRecord(ctx) {
@@ -263,7 +282,7 @@
   // Observe authority without creating records, creatures or identities during recovery.
   function validate(s) {
     if (s.rec && (s.rec.ownerUid !== s.me || (s.rec.activeDeviceId !== s.me && s.rec.creatureId !== creatureId()))) throw err('Custody belongs to a different Eye. No changes made.', 'identity');
-    if (!s.rec && (local().away || local().pending)) throw err('Custody could not be confirmed. Reconnecting…', 'uncertain');
+    if (!s.rec && (local().away || local().pending || Object.keys(local().devices || {}).length)) throw err('Custody could not be confirmed. Reconnecting…', 'uncertain');
   }
   function remember(s) {
     validate(s);
@@ -277,24 +296,41 @@
       root.EyesLife?.visitResult?.(pending.tid, r?.transferId === pending.tid && !home ? 'committed' : 'cancelled').catch(()=>{});
     }
     persist({away:home ? null : {device:r.activeDeviceId,gen:r.generation,lease:r.leaseExpiresAt,tid:r.transferId},
-      pending:null, ...(home ? {} : {lastVisit:{tid:r.transferId,device:r.activeDeviceId}})});
+      pending:null, confirmed:{home,cid:r?.creatureId || creatureId(),generation:r?.generation,at:Date.now()}, ...(home ? {} : {lastVisit:{tid:r.transferId,device:r.activeDeviceId}})});
     return {home,rec:r,etag:s.etag,me:s.me,device:home ? null : r.activeDeviceId,leaseLeft:home ? 0 : r.leaseExpiresAt-now()};
   }
-  async function where() { return remember(await read()); }
+  async function where() { return remember(await read(undefined,false)); }
   let recovery = null;
   // Compare-and-set plus the EXISTING server lease rules fence a desktop that renews/races recovery.
   // No auto-recall of a live visit, no request replay, and never infer home from a failed read.
+  async function settleInterruptedHome(s) {
+    const p=local().pending;
+    if(s.rec?.activeDeviceId!==s.me || p?.stage!=='commit' || s.rec.generation!==p.eg) return;
+    if(p.kind!=='launch' || !p.tid || (typeof p.until==='number' && p.until>0 && p.until<now()-1500)) return;
+    // A launch with no live request cannot commit under the unchanged rules. Read only;
+    // never delete/replay it, and never clear an uncertain journal after a failed request read.
+    const request=(await call('GET','req/'+s.me+'/'+p.tid)).data;
+    if(!request || (typeof request.exp==='number' && request.exp<now()-1500)) {
+      persist({pending:null});trace({operation:'journal',result:'expired_launch_fenced',generation:s.rec.generation});
+    }
+  }
   function reconcile() {
     if (recovery) return recovery;
     recovery = (async () => {
-      let s = await read(); validate(s);
+      // Observation requires no conditional header/preflight. A custody write still requires
+      // a NEW tagged read and ETag CAS; an untagged observation is never used for a write.
+      let s = await read(undefined,false); validate(s);
+      await settleInterruptedHome(s);
       if (s.rec && s.rec.activeDeviceId !== s.me && s.rec.leaseExpiresAt < now()-1500) {
-        try { await commitHome(s,rid(20),s.rec.activeDeviceId); }
-        catch (e) { if (!['conflict','denied'].includes(e.code)) throw e; }
-        s = await read();
+        s=await read();validate(s);
+        if(s.rec?.activeDeviceId!==s.me && s.rec?.leaseExpiresAt<now()-1500) {
+          try {await commitHome(s,rid(20),s.rec.activeDeviceId);}
+          catch(e) {trace({operation:'return-home',...safeProblem(e)});if(e.code!=='conflict')throw e;}
+          s=await read(undefined,false);validate(s);
+        }
       }
-      return remember(s);
-    })().finally(()=>{recovery=null;});
+      const result=remember(s);trace({operation:'reconcile',result:result.home ? 'confirmed_home' : 'confirmed_away',generation:s.rec?.generation});return result;
+    })().catch(e=>{trace({operation:'reconcile',...safeProblem(e)});throw e;}).finally(()=>{recovery=null;});
     return recovery;
   }
 
@@ -573,7 +609,7 @@
     yardCall: (method, path, body) => call(method, path, body, { timeout: 8000 }).then((r) => r.data),      // 5.5: desktop battles (eyes-yard-battle.js)
     me: () => session().then((u) => u.uid),
     inspect, pair, devices, unpair, presence, heartbeat,
-    where, reconcile, attempt, prepare, awaitReady, commitLaunch, cancel, recall,
+    where, reconcile, diagnostics, attempt, prepare, awaitReady, commitLaunch, cancel, recall,
     connection: () => ({lastSuccess, backyard:yardWarning}),
     cached: () => local(), now, look, phoneName,
     _offset: () => offset,

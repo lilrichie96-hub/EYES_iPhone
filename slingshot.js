@@ -43,7 +43,7 @@
 
   // ---------------------------------------------------------------- state
   const S = {
-    epoch:0, directorySeq:0, presenceSeq:0, messageSeq:0, warning:null, recoveryTimer:0, reconnectTries:0, uncertain:false,
+    epoch:0, directorySeq:0, presenceSeq:0, messageSeq:0, warning:null, recoveryTimer:0, reconnectTries:0, uncertain:false, bootError:null, bootTimer:0, bootTries:0,
     api: null, state: 'IDLE', at: 0, el: null, g: null,
     target: null, devices: {}, presence: {}, P: null, readyP: null, ready: '', abort: null,
     pull: null, aim: { x: 0, y: -1 }, tension: 0, ticks: 0,
@@ -96,7 +96,7 @@
   function connectionText(e, service = 'EYES') {
     if (e?.code === 'uncertain') return 'Checking the interrupted transfer. Reconnecting…';
     if (e?.code === 'storage') return e.message;
-    if (e?.kind === 'authentication' || e?.status === 401) return 'Your saved sign-in could not be renewed. Try again; your Eye and pairing are preserved.';
+    if (e?.kind === 'authentication') return 'Your saved sign-in could not be renewed. Try again; your Eye and pairing are preserved.';
     if (e?.code === 'denied') return service + ' access was denied. Your pairing has not been changed.';
     if (e?.code === 'conditional') return 'A safe connection could not be established. No move was made.';
     if (e?.code === 'identity') return e.message;
@@ -134,8 +134,9 @@
           <button type="button" class="sl-btn primary sl-launch">Launch</button>
           <button type="button" class="sl-btn sl-aim">Aim with camera</button>
         </div>
-        <div class="sl-links"><button type="button" class="sl-link sl-pairbtn">Pair a computer</button><button type="button" class="sl-link sl-yardbtn">Visit a Shared Backyard</button></div>
+        <div class="sl-links"><button type="button" class="sl-link sl-pairbtn">Pair a computer</button><button type="button" class="sl-link sl-yardbtn">Visit a Shared Backyard</button><button type="button" class="sl-link sl-details-main">Connection details</button></div>
       </div>
+      <textarea class="sl-report-main" aria-label="Connection diagnostic report" readonly hidden style="width:100%;min-height:12em;font-size:12px;user-select:text"></textarea>
       <div class="sl-card sl-pair" hidden>
         <p class="sl-eyebrow">Pair a computer</p>
         <div class="sl-pair-body"></div>
@@ -145,6 +146,8 @@
         <div class="sl-away-cap"><p class="sl-away-where"></p><p class="sl-away-note"></p></div>
         <button type="button" class="sl-btn primary sl-recall">Call him home</button>
         <button type="button" class="sl-link sl-journal">His journal</button>
+        <button type="button" class="sl-link sl-details">Connection details</button>
+        <textarea class="sl-report" aria-label="Connection diagnostic report" readonly hidden style="width:100%;min-height:12em;font-size:12px;user-select:text"></textarea>
         <button type="button" class="sl-socket" aria-label="Call him home"></button>
       </div>`;
     document.body.appendChild(root_);
@@ -157,6 +160,8 @@
     root_.querySelector('.sl-recall').addEventListener('click', (e) => { e.stopPropagation(); recall(); });
     root_.querySelector('.sl-socket').addEventListener('click', (e) => { e.stopPropagation(); recall(); });
     root_.querySelector('.sl-journal').addEventListener('click', (e) => { e.stopPropagation(); if (root.EyesJournal) EyesJournal.open('lately'); });   // 5.3
+    root_.querySelector('.sl-details-main').addEventListener('click',async()=>{const area=root_.querySelector('.sl-report-main');area.hidden=false;area.value=JSON.stringify({ui:{state:S.state,note:S.note,bootError:S.bootError ? {code:S.bootError.code,kind:S.bootError.kind,phase:S.bootError.phase,status:S.bootError.status} : null},...await R().diagnostics()},null,2);area.focus();area.select();});
+    root_.querySelector('.sl-details').addEventListener('click',async()=>{const area=root_.querySelector('.sl-report');area.hidden=false;area.value=JSON.stringify({ui:{state:S.state,note:S.note},...await R().diagnostics()},null,2);area.focus();area.select();});
     const c = root_.querySelector('.sl-catch');
     c.addEventListener('pointerdown', down);
     c.addEventListener('pointermove', move);
@@ -247,6 +252,7 @@
     // he settles back into the pouch: a little lower, attentive, looking up the way he'd fly
     B.tdy = 0; B.tpupil = 1.08; B.tgx = 0; B.tgy = -0.55; B.sq = -0.06;
     say(Object.keys(S.devices).length ? 'Pick where he goes, then pull him back.' : 'Pair a computer first.', false);
+    if(S.bootError) warnConnection('custody',S.bootError);
     refreshDevices();
     if (opts && opts.code) setTimeout(() => handleCode(opts.code), 60);
   }
@@ -293,7 +299,7 @@
   function resume() {
     if(document.hidden) return;
     if(S.state==='AWAY') {schedulePoll(100);return;}
-    if(S.state==='IDLE') {boot();return;}
+    if(S.state==='IDLE') {S.bootTries=0;clearTimeout(S.bootTimer);boot();return;}
     if(S.state!=='SLING_OPEN') return;
     S.reconnectTries=0; clearTimeout(S.recoveryTimer);
     S.recoveryTimer=setTimeout(()=>{if(S.state==='SLING_OPEN')refreshDevices();},200);
@@ -1133,7 +1139,8 @@
   addEventListener('online',resume);
   addEventListener('pageshow',resume);
 
-  // Restart always reconciles custody; cached pending is a journal, never proof of a live visit.
+  // A network event is not evidence of a departure. Keep a last-confirmed-home Eye
+  // visible while observing; only a known remote visit or uncertain commit claims AWAY.
   let booting=false;
   async function boot() {
     if(!R() || booting || S.state!=='IDLE') return;
@@ -1143,17 +1150,27 @@
     try {trimmed=!!root.EYES_WEB && localStorage.getItem('eyes.roam.v1')===null && !!localStorage.getItem('haven.dna.v1');}catch(_){}
     if(!paired && !trimmed) return;
     booting=true;
-    const claim=(remaining)=>{
+    const claim=(remaining,observed)=>{
       if(S.state!=='IDLE'){booting=false;return;}
       const api=root.EyesAbility?.claim('slingshot','AWAY','boot');
-      if(!api){if(remaining)setTimeout(()=>claim(remaining-1),700);else booting=false;return;}
-      S.api=api;S.epoch++;S.devices=c.devices || {};build();
-      S.state='AWAY';S.at=ms();S.uncertain=true;
-      const device=c.away?.device || c.pending?.device;
-      S.away={device,name:deviceName(device)};S.note='Checking where he is…';
-      S.el.dataset.state='AWAY';syncDom();redraw();booting=false;schedulePoll(1);
+      if(!api){if(remaining)setTimeout(()=>claim(remaining-1,observed),700);else booting=false;return;}
+      const current=R().cached();
+      S.api=api;S.epoch++;S.devices=current.devices || {};build();
+      S.state='AWAY';S.at=ms();S.uncertain=!observed;
+      const device=observed?.device || current.away?.device || current.pending?.device;
+      S.away={device,name:deviceName(device)};S.note=observed ? '' : 'Checking where he is…';
+      S.el.dataset.state='AWAY';syncDom();redraw();booting=false;schedulePoll(observed ? 20000 : 1);
     };
-    claim(40);
+    const knownHome=c.away===null && c.pending===null && (!c.confirmed || c.confirmed.home && c.confirmed.cid===R().creatureId());
+    if(!knownHome) {claim(40);return;}
+    try {
+      const w=await R().reconcile();S.bootError=null;S.bootTries=0;
+      if(!w.home) claim(40,w);
+    } catch(e) {
+      S.bootError=e;
+      // Existing home state is retained. No move is inferred and no transfer is retried.
+      if(!document.hidden && S.bootTries<4) {clearTimeout(S.bootTimer);S.bootTimer=setTimeout(boot,Math.min(15000,1000*Math.pow(3,S.bootTries++)));}
+    } finally {booting=false;}
   }
 
   function available() {
@@ -1175,6 +1192,7 @@
     fromCode, resume,
     open: (code) => (root.EyesAbility ? EyesAbility.launch('slingshot', code ? 'code' : 'api') && (code ? setTimeout(() => handleCode(code), 80) : true) : false),
     state: () => S.state,
+    connectionReport:()=>R().diagnostics(),
     diagnostics: () => ({ state: S.state, target: S.target, ready: S.ready, tension: Math.round(S.tension * 100) / 100, away: S.away, note: S.note, devices: Object.keys(S.devices).length, stats: { ...S.stats } }),
     // test-only hooks (not reachable from any screen)
     _pull: (dx, dy) => { if (S.state === 'SLING_OPEN' && S.g) { const g = S.g; down({ clientX: g.cx, clientY: g.cy, pointerId: 99, preventDefault() {}, target: { setPointerCapture() {} } }); move({ clientX: g.cx + dx, clientY: g.cy + dy, pointerId: 99 }); return true; } return false; },
