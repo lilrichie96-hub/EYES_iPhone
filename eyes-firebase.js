@@ -34,6 +34,9 @@
         throw error('Eye Contact service returned ' + response.status + (detail ? ': ' + String(detail).slice(0, 80) : ''), response.status);
       }
       return await response.json();
+    } catch (e) {
+      if (e.status) throw e;
+      throw Object.assign(error(e.name === 'AbortError' ? 'Sign-in request timed out' : 'Could not reach sign-in service', 0), {code:'offline', kind:e.name === 'AbortError' ? 'timeout' : 'network', phase:'authentication', onlineHint:navigator.onLine});
     } finally { clearTimeout(timeout); }
   }
 
@@ -43,8 +46,16 @@
       'https://identitytoolkit.googleapis.com/v1/accounts:signUp';
     const form = saved ? new URLSearchParams({ grant_type: 'refresh_token', refresh_token: saved }).toString() :
       JSON.stringify({ returnSecureToken: true });
-    const data = await request(url + '?key=' + apiKey, { method: 'POST',
-      headers: { 'Content-Type': saved ? 'application/x-www-form-urlencoded' : 'application/json' }, body: form });
+    let data;
+    try {
+      data = await request(url + '?key=' + apiKey, { method:'POST',
+        headers:{'Content-Type':saved ? 'application/x-www-form-urlencoded' : 'application/json'},body:form });
+    } catch(e) {
+      if(e.status >= 400 && e.status < 500 && e.status !== 408 && e.status !== 429) {
+        throw Object.assign(error('Saved device sign-in could not be renewed',e.status), {code:'denied',kind:'authentication',phase:'authentication'});
+      }
+      throw e;
+    }
     const token = data.id_token || data.idToken, refresh = data.refresh_token || data.refreshToken;
     const uid = data.user_id || data.localId;
     if (!uid || !token || !refresh) throw error('Device sign-in failed', 401);
@@ -54,7 +65,9 @@
   }
   // A rejected access token may be refreshed without changing the device UID.
   // Never silently create a replacement anonymous account: doing so loses room ownership.
-  function invalidateAccessToken() { identity = null; }
+  function invalidateAccessToken(rejectedToken) {
+    if (!rejectedToken || (identity && identity.token === rejectedToken)) identity = null;
+  }
   function session() {
     if (identity && identity.until > Date.now() + 120000) return Promise.resolve(identity);
     if (!pendingAuth) pendingAuth = authenticate().finally(() => { pendingAuth = null; });
@@ -75,7 +88,7 @@
         try { await put(path, user, value); return user; }
         catch (e) {
           if (e.status === 401 && attempt === 0) {
-            invalidateAccessToken();
+            invalidateAccessToken(user.token);
             user = await session();
             continue;
           }
@@ -120,7 +133,7 @@
         signal.addEventListener('abort', stop, { once: true });
         source.onerror = () => finish(error('Connection interrupted', 0));
         source.addEventListener('cancel', () => finish(error('Room access denied', 403)));
-        source.addEventListener('auth_revoked', () => { if (identity === user) invalidateAccessToken(); finish(error('Device sign-in expired', 401)); });
+        source.addEventListener('auth_revoked', () => { invalidateAccessToken(user.token); finish(error('Device sign-in expired', 401)); });
         function receive(event) {
           chain = chain.then(async () => {
             if (closed) return;
@@ -140,5 +153,5 @@
     return { publish, listen, ready };
   }
   // 4.9 Eye Exchange uses the same project and the same anonymous device session
-  root.EyesFirebase = { channel, session, project };
+  root.EyesFirebase = { channel, session, project, invalidateAccessToken };
 })(window);

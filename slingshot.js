@@ -28,7 +28,7 @@
   const STATES = {
     SLING_OPEN: ['SLING_PULL', 'SLING_HOLD', 'PAIRING', 'SLING_CLOSING'],
     SLING_PULL: ['SLING_OPEN', 'SLING_HOLD', 'SLING_CLOSING'],
-    SLING_HOLD: ['SLING_FIRE', 'SLING_REBOUND'],
+    SLING_HOLD: ['SLING_FIRE', 'SLING_REBOUND', 'AWAY'],
     SLING_FIRE: ['AWAY'],
     SLING_REBOUND: ['SLING_OPEN', 'SLING_CLOSING'],
     PAIRING: ['SLING_OPEN', 'SLING_CLOSING'],
@@ -43,6 +43,7 @@
 
   // ---------------------------------------------------------------- state
   const S = {
+    epoch:0, directorySeq:0, presenceSeq:0, messageSeq:0, warning:null, recoveryTimer:0, reconnectTries:0, uncertain:false,
     api: null, state: 'IDLE', at: 0, el: null, g: null,
     target: null, devices: {}, presence: {}, P: null, readyP: null, ready: '', abort: null,
     pull: null, aim: { x: 0, y: -1 }, tension: 0, ticks: 0,
@@ -73,6 +74,7 @@
   const gentle = () => { const h = host(); return h ? h.gentle() : false; };
   const redraw = () => { if (S.api) S.api.redraw(); };
   const say = (text, sticky) => {
+    S.messageSeq++; S.warning = null;
     const l = S.el && S.el.querySelector('.sl-line');
     if (!l) return;
     l.textContent = text || '';
@@ -91,6 +93,24 @@
   const feel = (kind, data) => { try { if (root.EyesFeel) EyesFeel.report(kind, data); } catch (e) {} };
 
   // ---------------------------------------------------------------- DOM (touch layer + accessible controls)
+  function connectionText(e, service = 'EYES') {
+    if (e?.code === 'uncertain') return 'Checking the interrupted transfer. Reconnecting…';
+    if (e?.code === 'storage') return e.message;
+    if (e?.kind === 'authentication' || e?.status === 401) return 'Your saved sign-in could not be renewed. Try again; your Eye and pairing are preserved.';
+    if (e?.code === 'denied') return service + ' access was denied. Your pairing has not been changed.';
+    if (e?.code === 'conditional') return 'A safe connection could not be established. No move was made.';
+    if (e?.code === 'identity') return e.message;
+    if (e?.kind === 'timeout') return service + ' connection timed out. Reconnecting…';
+    return 'Could not reach ' + service + '. Reconnecting…';
+  }
+  function warnConnection(scope,e,revision) {
+    if (revision !== undefined && revision !== S.messageSeq) return;
+    say(connectionText(e,scope === 'backyard' ? 'Shared Backyard' : 'EYES'),true);
+    S.warning = {scope,revision:S.messageSeq};
+  }
+  function clearConnection(scope) {
+    if (S.warning?.scope === scope && S.warning.revision === S.messageSeq) say('',false);
+  }
   function el(tag, attrs, ...kids) {
     const e = document.createElement(tag);
     for (const [k, v] of Object.entries(attrs || {})) {
@@ -166,8 +186,8 @@
     if (away) {
       const name = (S.away && S.away.name) || 'your computer';
       const yard = S.away && R() && R().isYard && R().isYard(S.away.device);          // 5.5: a friend's computer
-      e.querySelector('.sl-away-where').textContent = (yard ? 'Visiting ' : 'Exploring ') + name;
-      e.querySelector('.sl-away-where').title = (yard ? 'Visiting ' : 'Exploring ') + name;
+      e.querySelector('.sl-away-where').textContent = S.uncertain ? 'Checking his location…' : (yard ? 'Visiting ' : 'Exploring ') + name;
+      e.querySelector('.sl-away-where').title = S.uncertain ? 'Checking his location…' : (yard ? 'Visiting ' : 'Exploring ') + name;
       e.querySelector('.sl-away-note').textContent = S.note || '';
     }
   }
@@ -184,14 +204,15 @@
     if (!S.target && ids.length) S.target = (R().cached().last && S.devices[R().cached().last]) ? R().cached().last : ids[0];
     for (const id of ids) {
       const p = S.presence[id];
-      const state = id === S.target && S.ready === 'ready' ? 'ready' : p ? (p.online ? 'online' : 'offline') : 'checking';
+      const fresh = p?.confidence === 'confirmed' && Date.now()-p.checkedAt < 150000;
+      const state = id === S.target && S.ready === 'ready' ? 'ready' : fresh ? (p.online ? 'online' : 'offline') : p?.confidence === 'unknown' ? 'unknown' : 'checking';
       const yard = !!S.devices[id].yard;          // 5.5: a temporary Shared Backyard, never one of your own computers
       const until = yard ? new Date(Date.now() + Math.max(0, S.devices[id].exp - R().now())).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
       const chip = el('button', { type: 'button', class: 'sl-chip' + (id === S.target ? ' on' : '') + (yard ? ' sl-chip-yard' : ''), role: 'radio', 'aria-checked': String(id === S.target), 'data-state': state,
         'aria-label': S.devices[id].name + (yard ? S.devices[id].remembered ? ', remembered shared desktop' : ', Shared Backyard until ' + until : '') },
         el('span', { class: 'sl-dot', 'aria-hidden': 'true' }), el('span', { class: 'sl-chip-name', text: S.devices[id].name }),
         yard ? el('span', { class: 'sl-chip-tag', text: S.devices[id].remembered ? 'remembered desktop' : 'backyard · until ' + until }) : '',
-        el('span', { class: 'sl-chip-state', text: { ready: 'ready', online: 'awake', offline: 'not running', checking: '…' }[state] }));
+        el('span', { class: 'sl-chip-state', text: { ready: 'ready', online: 'awake', offline: 'not running', unknown:'could not check', checking: '…' }[state] }));
       chip.addEventListener('click', (ev) => { ev.stopPropagation(); select(id); });
       box.append(chip);
     }
@@ -208,6 +229,7 @@
 
   // ---------------------------------------------------------------- open / close
   function activate(api, opts) {
+    S.epoch++; S.reconnectTries=0;
     S.api = api;
     S.gentle = gentle();
     S.stats.opened++;
@@ -229,22 +251,52 @@
     if (opts && opts.code) setTimeout(() => handleCode(opts.code), 60);
   }
   async function refreshDevices() {
+    const epoch=S.epoch, seq=++S.directorySeq, revision=S.messageSeq;
     try {
-      S.devices = withYards(await R().devices(true));
-      renderTargets();
-      lockOn();
-    } catch (e) { if (e.code === 'offline') say("You're offline. He can explore again when you're back online.", true); }
+      const devices=await R().devices(true);
+      if(epoch!==S.epoch || seq!==S.directorySeq || S.state!=='SLING_OPEN') return;
+      S.devices=withYards(devices); clearConnection('directory');
+      const optional=R().connection?.().backyard;
+      if(optional) { if(!S.warning) warnConnection('backyard',optional); } else clearConnection('backyard');
+      renderTargets(); const checked=await lockOn();
+      if(!optional && checked) {
+        S.reconnectTries=0; clearTimeout(S.recoveryTimer);
+        S.recoveryTimer=setTimeout(()=>{if(!document.hidden && S.state==='SLING_OPEN')refreshDevices();},45000);
+      }
+      else if(optional && checked) retryMetadata();
+    } catch(e) {
+      if(epoch!==S.epoch || seq!==S.directorySeq || S.state!=='SLING_OPEN') return;
+      warnConnection('directory',e,revision); retryMetadata();
+    }
   }
   async function lockOn() {
-    const id = S.target;
-    if (!id) return;
+    const id=S.target, epoch=S.epoch, seq=++S.presenceSeq, revision=S.messageSeq;
+    if(!id) return;
     try {
-      if (S.devices[id]?.remembered && R().renewRemembered) await R().renewRemembered(id);
-      const p = await R().presence(id);
-      S.presence[id] = p;
-      renderTargets();
-      if (S.target === id && p.online) { S.lock = ms(); B.tpupil = 0.92; buzz(6); redraw(); }
-    } catch (e) { S.presence[id] = { online: false }; renderTargets(); }
+      const p=await R().presence(id);
+      if(epoch!==S.epoch || seq!==S.presenceSeq || S.target!==id || S.state!=='SLING_OPEN') return;
+      S.presence[id]={...p,checkedAt:Date.now(),confidence:'confirmed'};
+      clearConnection('presence'); clearConnection('directory'); renderTargets();
+      if(p.online) {S.lock=ms();B.tpupil=0.92;buzz(6);redraw();}
+      return true;
+    } catch(e) {
+      if(epoch!==S.epoch || seq!==S.presenceSeq || S.target!==id || S.state!=='SLING_OPEN') return;
+      S.presence[id]={confidence:'unknown',checkedAt:Date.now()}; renderTargets();
+      warnConnection('presence',e,revision); retryMetadata();
+    }
+  }
+  function retryMetadata() {
+    if(S.reconnectTries>=4 || document.hidden || S.state!=='SLING_OPEN') return;
+    clearTimeout(S.recoveryTimer);
+    S.recoveryTimer=setTimeout(()=>refreshDevices(),Math.min(15000,1000*Math.pow(3,S.reconnectTries++)));
+  }
+  function resume() {
+    if(document.hidden) return;
+    if(S.state==='AWAY') {schedulePoll(100);return;}
+    if(S.state==='IDLE') {boot();return;}
+    if(S.state!=='SLING_OPEN') return;
+    S.reconnectTries=0; clearTimeout(S.recoveryTimer);
+    S.recoveryTimer=setTimeout(()=>{if(S.state==='SLING_OPEN')refreshDevices();},200);
   }
   // 5.5: your own computers, then the Shared Backyards you may currently visit (temporary, marked as such)
   function withYards(devs) {
@@ -271,6 +323,7 @@
     return true;
   }
   function teardown() {
+    S.epoch++; clearTimeout(S.recoveryTimer);
     clearTimeout(S.pollTimer); clearTimeout(S.recallTimer);
     if (S.el) { S.el.remove(); S.el = null; }
     S.pull = null; S.fire = null; S.arrive = null; S.rebound = null; S.pulses = []; S.trail = [];
@@ -331,20 +384,22 @@
     if (S.readyP || !S.target) return;
     const device = S.target, abort = new AbortController();
     S.abort = abort;
+    const ctx=R().attempt(abort.signal); S.attempt=ctx;
     S.ready = 'asking';
     S.readyP = (async () => {
-      const P = await R().prepare(device);
+      const P = await R().prepare(device,ctx);
       if (abort.signal.aborted) { R().cancel(P); return { ok: false, why: 'cancelled' }; }
       S.P = P;
-      const r = await R().awaitReady(P, 9500, abort.signal);
+      const r = await R().awaitReady(P, 9500, abort.signal,ctx);
+      if(abort.signal.aborted) return {ok:false,why:'cancelled',P};
       if (r === 'ready') { S.ready = 'ready'; if (S.state === 'SLING_PULL' || S.state === 'SLING_OPEN') { renderTargets(); buzz(10); } return { ok: true, P }; }
       return { ok: false, why: r, P };
-    })().catch((e) => ({ ok: false, why: e.code || 'error', error: e }));
+    })().catch((e) => ({ ok: false, why: e.code || 'error', error: e, P:S.P }));
   }
   function dropPrepared() {
     if (S.abort) S.abort.abort();
     if (S.P) R().cancel(S.P);
-    S.readyP = null; S.P = null; S.abort = null; S.ready = '';
+    S.readyP = null; S.P = null; S.abort = null; S.attempt=null; S.ready = '';
   }
   function buttonLaunch() {
     if (S.state !== 'SLING_OPEN' || !S.target) return;
@@ -373,13 +428,13 @@
     say('Waiting for ' + deviceName(S.target) + '…', true);
     feel('slingshot', { phase: 'release' });
     const started = ms();
-    let res = await Promise.race([S.readyP, new Promise((r) => setTimeout(() => r({ ok: false, why: 'timeout' }), 11000))]);
+    let res = await S.readyP; // one deadline spans preparation, publication, ACK and commit
     if (S.state !== 'SLING_HOLD') return;
     if (res.ok) {
       try {
-        await R().commitLaunch(res.P);
+        await R().commitLaunch(res.P,S.attempt);
       } catch (e) {
-        res = { ok: false, why: e.code === 'conflict' ? 'conflict' : e.code || 'error', P: res.P };
+        res = { ok: false, why:e.code || 'error', P:res.P, error:e };
       }
     }
     // let the compress beat finish so a fast answer still reads as a launch
@@ -387,7 +442,12 @@
     if (wait) await new Promise((r) => setTimeout(r, wait));
     if (S.state !== 'SLING_HOLD') return;
     if (res.ok) fire(res.P);
-    else rebound(res.why, res.P);
+    else if(res.why==='uncertain' || R().cached().pending?.stage==='commit' || R().cached().away) {
+      const known=R().cached().away, device=known?.device || res.P?.device || S.target;
+      S.uncertain=!known; S.note=S.uncertain ? connectionText(res.error) : '';
+      enterAway({device,name:deviceName(device)},'reconcile');
+      schedulePoll(500);
+    } else rebound(res.why,res.P,res.error);
   }
   function fire(P) {
     const g = S.g;
@@ -401,10 +461,11 @@
     S.fire = { t: ms(), x0: B.dx, y0: B.dy, dist, dur: motion() ? (S.gentle ? 560 : 420) : 260 };
     say('', false);
   }
-  function rebound(why, P) {
+  function rebound(why, P, error) {
+    if(S.abort) S.abort.abort();
     S.stats.rebounds++;
-    if (P) R().cancel(P);
-    S.readyP = null; S.P = null; S.abort = null; S.ready = '';
+    R().cancel(P).catch(()=>{});
+    S.readyP = null; S.P = null; S.abort = null; S.attempt=null; S.ready = '';
     go('SLING_REBOUND', why);
     S.rebound = { t: ms(), x0: B.dx, y0: B.dy };
     buzz([18, 40, 18]);
@@ -417,9 +478,12 @@
       'nack:not-ready': name + ' couldn’t get ready. Try again.',
       timeout: name + ' didn’t answer. Is the EYES companion running there?',
       gone: 'That launch expired. Try again.',
-      offline: 'You’re offline. He stays home until you’re back online.',
+      offline:connectionText(error, {acknowledgement:'Launch acknowledgement',request:'Launch request publication',commit:'Custody confirmation',authentication:'Saved sign-in',preparation:'Phone launch preparation'}[error?.phase] || 'EYES'),
+      cancelled:'Launch cancelled. No new launch will be sent.',
+      conditional:connectionText(error),
+      storage:connectionText(error),
       conflict: 'Something changed meanwhile. Try again.',
-      denied: name + ' isn’t paired with this phone any more.',
+      denied:connectionText(error),
       away: 'He’s already away.'
     }[why] || 'He bounced back. Try again.';
     say(msg, true);
@@ -441,12 +505,13 @@
       if (S.state !== 'AWAY') return;
       if (document.hidden) return schedulePoll(20000);
       try {
-        const w = await R().where();
+        const w = await R().reconcile();
         if (w.home) return arrive('returned');
-        S.note = '';
+        S.uncertain=false; S.away={device:w.device,name:deviceName(w.device)};
+        S.note = w.leaseLeft < 0 ? 'Checking the expired visit safely…' : '';
         syncDom();
       } catch (e) {
-        if (e.code === 'offline') { S.note = 'Offline — he’s still on ' + ((S.away && S.away.name) || 'your computer') + '.'; syncDom(); }
+        S.note=connectionText(e); syncDom();
       }
       schedulePoll(25000);
     }, msFor);
@@ -465,23 +530,23 @@
       if (r.home) return arrive('recalled');
       if (r.waiting) {
         const when = new Date(Date.now() + Math.max(0, r.until - R().now()) + 2000);
-        S.note = (S.away && S.away.name ? S.away.name : 'Your computer') + ' isn’t answering. He’ll be home by ' + when.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) + ' at the latest.';
+        S.note = (S.away && S.away.name ? S.away.name : 'Your computer') + ' isn’t answering. We can check again after ' + when.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) + '.';
         go('AWAY', 'waiting');
         clearTimeout(S.recallTimer);
-        S.recallTimer = setTimeout(() => { if (S.state === 'AWAY') recall(); }, Math.max(1500, r.until - R().now() + 2500));
+        S.recallTimer = setTimeout(() => { if (S.state === 'AWAY') schedulePoll(1); }, Math.max(1500, r.until - R().now() + 2500));
         syncDom();
       }
     } catch (e) {
       if (S.state !== 'RECALL') return;
-      S.note = e.code === 'offline' ? 'You’re offline. Try again when you’re connected.' : 'Couldn’t reach him. Try again.';
+      S.note=connectionText(e); S.uncertain=e.code==='uncertain';
       go('AWAY', 'recall-failed');
-      syncDom();
+      syncDom(); schedulePoll(2000);
     }
   }
   function arrive(why) {
     clearTimeout(S.pollTimer); clearTimeout(S.recallTimer);
     if (!go('ARRIVE', why)) return;
-    S.stats.arrivals++;
+    S.stats.arrivals++; S.uncertain=false;
     S.note = '';
     const g = S.g;
     S.arrive = { t: ms(), from: g ? -(g.h * 0.49 + g.size * 2.2) : -500, dur: motion() ? (S.gentle ? 900 : 760) : 300 };
@@ -665,7 +730,7 @@
       buzz([10, 40, 10]);
     } catch (e) {
       if (S.state !== 'PAIRING') return;
-      pairStep('error', e.code === 'offline' ? 'You’re offline. Connect, then try again.' : e.message || 'That didn’t work.');
+      pairStep('error', e.code === 'offline' ? connectionText(e) : e.message || 'That didn’t work.');
     }
   }
   async function handleCode(text) {
@@ -677,7 +742,7 @@
         const info = await R().yardInspect(text);
         if (S.state !== 'PAIRING') return;
         pairStep('yard-confirm', info);
-      } catch (e) { pairStep('error', e.code === 'offline' ? 'You’re offline. Connect, then try again.' : e.message || 'That invitation didn’t work.'); }
+      } catch (e) { pairStep('error', e.code === 'offline' ? connectionText(e) : e.message || 'That invitation didn’t work.'); }
       return;
     }
     const target = R().parseTarget(text);
@@ -696,7 +761,7 @@
       S.pairInfo = info;
       pairStep('confirm', info);
     } catch (e) {
-      pairStep('error', e.code === 'offline' ? 'You’re offline. Connect, then try again.' : e.message || 'That code didn’t work.');
+      pairStep('error', e.code === 'offline' ? connectionText(e) : e.message || 'That code didn’t work.');
     }
   }
   async function doPair(info) {
@@ -710,7 +775,7 @@
       buzz([10, 40, 10]);
     } catch (e) {
       if (e.code === 'cancelled' || S.state !== 'PAIRING') return;
-      pairStep('error', e.code === 'offline' ? 'You’re offline. Connect, then try again.' : e.message || 'Pairing didn’t finish.');
+      pairStep('error', e.code === 'offline' ? connectionText(e) : e.message || 'Pairing didn’t finish.');
     }
   }
   // Vision is the camera: close Slingshot, open Vision, and Vision hands any EYESROAM code back to us.
@@ -1064,49 +1129,31 @@
     if (S.state === 'SLING_PULL' || S.state === 'SLING_OPEN' || S.state === 'PAIRING' || S.state === 'SLING_REBOUND') close(reason || 'hidden');
     // HOLD/FIRE finish on their own (bounded); AWAY keeps its record and simply stops polling while hidden
   }
-  document.addEventListener('visibilitychange', () => { if (!document.hidden && S.state === 'AWAY') schedulePoll(400); });
+  document.addEventListener('visibilitychange', resume);
+  addEventListener('online',resume);
+  addEventListener('pageshow',resume);
 
-  // ---------------------------------------------------------------- boot: is he away right now?
+  // Restart always reconciles custody; cached pending is a journal, never proof of a live visit.
+  let booting=false;
   async function boot() {
-    if (!R()) return;
-    const c = R().cached();
-    if (!c.away && !c.pending) {
-      // 5.3: the server is the truth. If this phone has paired computers (or, on iPhone, its Free Roam memory
-      // was trimmed by the browser), ask once whether he is really home, so a refresh can never show a second
-      // creature while the record says he is on a computer. Offline: nothing changes (he was home when we last knew).
-      const paired = c.devices && Object.keys(c.devices).length > 0;
-      let trimmed = false;
-      try { trimmed = !!root.EYES_WEB && localStorage.getItem('eyes.roam.v1') === null && !!localStorage.getItem('haven.dna.v1'); } catch (e) {}
-      if (!paired && !trimmed) return;
-      try {
-        const w = await R().where();
-        if (w.home) return;
-        c.away = { device: w.device };
-      } catch (e) { return; }
-    }
-    let info = c.away ? { device: c.away.device } : null, note = '';
-    try {
-      const w = await R().where();
-      if (w.home) { if (c.pending) R().cancel(null); return; }
-      info = { device: w.device };
-    } catch (e) {
-      note = c.pending && !c.away ? 'Checking where he is…' : 'Offline — he’s still on your computer.';
-      if (!info) info = { device: c.pending.device };
-    }
-    const devs = c.devices || {};
-    info.name = (devs[info.device] && devs[info.device].name) || 'your computer';
-    const tryClaim = (n) => {
-      const api = root.EyesAbility && EyesAbility.claim('slingshot', 'AWAY', 'boot');
-      if (api) {
-        S.api = api; S.devices = devs; build();
-        S.state = 'AWAY'; S.at = ms(); S.away = info; S.note = note;
-        S.el.dataset.state = 'AWAY';
-        syncDom(); schedulePoll(note ? 3000 : 20000); redraw();
-        return;
-      }
-      if (n > 0) setTimeout(() => tryClaim(n - 1), 700);
+    if(!R() || booting || S.state!=='IDLE') return;
+    const c=R().cached();
+    const paired=Object.keys(c.devices || {}).length || c.away || c.pending;
+    let trimmed=false;
+    try {trimmed=!!root.EYES_WEB && localStorage.getItem('eyes.roam.v1')===null && !!localStorage.getItem('haven.dna.v1');}catch(_){}
+    if(!paired && !trimmed) return;
+    booting=true;
+    const claim=(remaining)=>{
+      if(S.state!=='IDLE'){booting=false;return;}
+      const api=root.EyesAbility?.claim('slingshot','AWAY','boot');
+      if(!api){if(remaining)setTimeout(()=>claim(remaining-1),700);else booting=false;return;}
+      S.api=api;S.epoch++;S.devices=c.devices || {};build();
+      S.state='AWAY';S.at=ms();S.uncertain=true;
+      const device=c.away?.device || c.pending?.device;
+      S.away={device,name:deviceName(device)};S.note='Checking where he is…';
+      S.el.dataset.state='AWAY';syncDom();redraw();booting=false;schedulePoll(1);
     };
-    tryClaim(40);
+    claim(40);
   }
 
   function available() {
@@ -1122,10 +1169,10 @@
     activate, pose, fps, frame, back, interrupt, suspend
   });
   if (!register()) addEventListener('DOMContentLoaded', register, { once: true });
-  if (document.readyState === 'complete') setTimeout(boot, 1200); else addEventListener('load', () => setTimeout(boot, 1200), { once: true });
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded',boot,{once:true}); else boot();
 
   root.EyesSlingshot = {
-    fromCode,
+    fromCode, resume,
     open: (code) => (root.EyesAbility ? EyesAbility.launch('slingshot', code ? 'code' : 'api') && (code ? setTimeout(() => handleCode(code), 80) : true) : false),
     state: () => S.state,
     diagnostics: () => ({ state: S.state, target: S.target, ready: S.ready, tension: Math.round(S.tension * 100) / 100, away: S.away, note: S.note, devices: Object.keys(S.devices).length, stats: { ...S.stats } }),

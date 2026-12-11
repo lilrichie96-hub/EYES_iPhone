@@ -1225,6 +1225,7 @@
         appManager.receivedShortcuts(data);
         break;
       case 'visibility':
+        if (data.visible !== false) window.EyesSlingshot?.resume?.();
         visibility = data.visible;
         if (window.EyesBackyard) EyesBackyard.visibility(visibility);
         if (!visibility) {

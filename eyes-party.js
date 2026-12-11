@@ -77,7 +77,7 @@
     src.addEventListener('patch', apply);
     // refused: the Eye left that computer, or this channel isn't enabled on the server yet. Back off for a minute.
     src.addEventListener('cancel', () => { clearTimeout(renew); closeStream(); S.deniedUntil = Date.now() + 60000; if (S.live) finish('Your Eye is no longer at that computer.'); });
-    src.addEventListener('auth_revoked', () => { clearTimeout(renew); stream(); });
+    src.addEventListener('auth_revoked', () => { if (S.src !== src) return; clearTimeout(renew); fb().invalidateAccessToken(user.token); stream(); });
     src.onerror = () => { if (S.src !== src) return; clearTimeout(renew); closeStream(); net(); retry(); };
   }
   function retry() {

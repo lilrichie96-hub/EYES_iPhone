@@ -40,41 +40,78 @@
     return root.EyesFirebase;
   }
   async function session() { return fb().session(); }
-  // ETag compare-and-set is defence in depth: the rules themselves only accept generation + 1 against the
-  // stored generation (an atomic server-side check). If a WebView's CORS handling ever refuses the ETag
-  // headers, we fall back to plain requests and rely on the rules alone.
-  let etagBlocked = false;
-  async function call(method, path, body, opts) {
-    opts = opts || {};
-    let user = await session();
-    for (let attempt = 0; attempt < 3; attempt++) {
-      const url = fb().project + '/freeRoamV1/' + path + '.json?auth=' + enc(user.token);
+  // Transport failures never prove that conditional headers are unsupported. Keep CAS intact.
+  let lastSuccess = 0, yardWarning = null;
+  const check = (ctx) => {
+    if (ctx?.signal?.aborted) throw err('Attempt cancelled', 'cancelled', {kind:'cancelled', phase:ctx.phase});
+    if (ctx?.deadline && Date.now() >= ctx.deadline) throw err('Request timed out', 'offline', {kind:'timeout', phase:ctx.phase});
+  };
+  // Authentication is shared with friendship/Party. Bound this waiter without cancelling their refresh.
+  function bounded(promise, ctx) {
+    check(ctx);
+    if (!ctx?.signal && !ctx?.deadline) return promise;
+    return new Promise((resolve, reject) => {
+      let timer;
+      const finish = (fn, value) => { clearTimeout(timer); ctx.signal?.removeEventListener('abort', abort); fn(value); };
+      const abort = () => finish(reject, err('Attempt cancelled', 'cancelled', {kind:'cancelled', phase:ctx.phase}));
+      ctx.signal?.addEventListener('abort', abort, {once:true});
+      if (ctx.deadline) timer = setTimeout(() => finish(reject, err('Request timed out', 'offline', {kind:'timeout', phase:ctx.phase})), Math.max(1, ctx.deadline-Date.now()));
+      promise.then(v => finish(resolve,v), e => finish(reject,e));
+    });
+  }
+  async function call(method, path, body, opts = {}) {
+    const ctx = opts.ctx || opts;
+    check(ctx);
+    let user = await bounded(session(), ctx);
+    for (let attempt = 0; attempt < 2; attempt++) {
+      check(ctx);
+      const started = Date.now(), phase = ctx.phase || path.split('/')[0];
       const headers = {};
-      if (opts.strictCAS && etagBlocked) throw err('Conditional connection cleanup is unavailable in this browser. Try again when connected.', 'offline');
-      const tagged = !etagBlocked && (opts.etag || opts.ifMatch);
       if (body !== undefined) headers['Content-Type'] = 'application/json';
-      if (tagged && opts.etag) headers['X-Firebase-ETag'] = 'true';
-      if (tagged && opts.ifMatch) headers['if-match'] = opts.ifMatch;
+      if (opts.etag) headers['X-Firebase-ETag'] = 'true';
+      if (opts.ifMatch) headers['if-match'] = opts.ifMatch;
+      if (opts.strictCAS && !opts.etag && !opts.ifMatch) throw err('Conditional request required', 'conditional');
       const ctl = new AbortController();
-      const timer = setTimeout(() => ctl.abort(), opts.timeout || 12000);
-      let res;
+      const abort = () => ctl.abort();
+      ctx.signal?.addEventListener('abort', abort, {once:true});
+      const limit = Math.max(1, Math.min(opts.timeout || 12000, ctx.deadline ? ctx.deadline-Date.now() : Infinity));
+      const timer = setTimeout(abort, limit);
+      let res, data;
       try {
-        res = await fetch(url, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), cache: 'no-store', signal: ctl.signal });
+        res = await fetch(fb().project + '/freeRoamV1/' + path + '.json?auth=' + enc(user.token), {
+          method, headers, body:body === undefined ? undefined : JSON.stringify(body), cache:'no-store', signal:ctl.signal
+        });
+        data = await res.json();
       } catch (e) {
-        clearTimeout(timer);
-        if (tagged && !opts.strictCAS && navigator.onLine !== false && e && e.name !== 'AbortError') { etagBlocked = true; continue; }
-        throw err(navigator.onLine === false ? 'You are offline' : 'Network problem', 'offline');
-      } finally { clearTimeout(timer); }
-      let data = null;
-      try { data = await res.json(); } catch (e) { data = null; }
+        if (ctx.signal?.aborted) throw err('Attempt cancelled', 'cancelled', {kind:'cancelled',phase});
+        throw err(e.name === 'AbortError' ? 'Connection request timed out' : 'Could not reach EYES service', 'offline', {
+          kind:e.name === 'AbortError' ? 'timeout' : e instanceof SyntaxError ? 'protocol' : 'network', phase, method, status:res?.status || 0,
+          elapsed:Date.now()-started, lastSuccess, onlineHint:navigator.onLine
+        });
+      } finally { clearTimeout(timer); ctx.signal?.removeEventListener('abort', abort); }
       const tag = res.headers.get('ETag');
-      if (res.ok) return { data, etag: tag };
-      if (res.status === 412) throw err('Changed meanwhile', 'conflict', { data, etag: tag });
-      if (res.status === 401 && attempt < 2 && !opts.refreshed && /expired/i.test(String(data && data.error))) { opts.refreshed = true; user = await session(); continue; }
-      if (res.status === 401 || res.status === 403) throw err('Not allowed', 'denied');
-      throw err('Service returned ' + res.status, 'server');
+      if (res.ok) {
+        lastSuccess = Date.now();
+        const serverTime = Date.parse(res.headers.get('Date'));
+        if (Number.isFinite(serverTime)) learn(serverTime, started);
+        return {data, etag:tag};
+      }
+      if (res.status === 412) throw err('Changed meanwhile', 'conflict', {data,etag:tag,phase,status:412});
+      if (res.status === 401 && attempt === 0 && /expired|auth.*token/i.test(String(data?.error))) {
+        fb().invalidateAccessToken(user.token); user = await bounded(session(), ctx); continue;
+      }
+      if (res.status === 401 || res.status === 403) throw err(res.status === 401 ? 'Sign-in could not be renewed' : 'Service access was denied', 'denied', {kind:res.status === 401 ? 'authentication' : 'permission',status:res.status,phase});
+      throw err('Service returned '+res.status, 'server', {status:res.status,phase});
     }
   }
+  // A transfer journal must be durable BEFORE a write can change custody. Never clear identity data.
+  function persist(patch) {
+    const value = Object.assign(local(), patch), text = JSON.stringify(value);
+    try { localStorage.setItem(STORE,text); if (localStorage.getItem(STORE) !== text) throw Error(); }
+    catch (_) { throw err('Cannot safely save this transfer. Free some storage and try again.', 'storage'); }
+    return value;
+  }
+  function attempt(signal, ms = 11000) { return {signal, deadline:Date.now()+ms, phase:'preparation', tid:null}; }
   const learn = (t, sent) => { if (typeof t === 'number' && t > 1e12) offset = Math.round(t - (sent + Date.now()) / 2); };
 
   // ---------------------------------------------------------------- identity of the creature
@@ -159,7 +196,9 @@
     const out = {};
     for (const [id, v] of Object.entries(data || {})) out[id] = { name: (local().deviceLabels || {})[id] || cleanName(v && v.name) || 'Computer', at: v && v.at };
     save({ devices: out });
-    if (root.EYES_SHARED_WORLD_CLOUD_READY || Object.values(local().yards || {}).some(y => y.remembered)) await refreshYards();
+    if (root.EYES_SHARED_WORLD_CLOUD_READY || Object.values(local().yards || {}).some(y => y.remembered)) {
+      try { await refreshYards(true); yardWarning = null; } catch (e) { yardWarning = {code:e.code,kind:e.kind || 'server'}; }
+    }
     return out;
   }
   function renameComputer(device, name) {
@@ -178,156 +217,204 @@
   async function presence(device) {
     const me = await session();
     const { data } = await call('GET', 'pres/' + me.uid + '/' + device);
-    const fresh = !!(data && data.on && typeof data.at === 'number' && now() - data.at < ONLINE_MS);
-    return { online: fresh, seen: data && data.at, version: data && data.v };
+    const fresh = !!(data && data.on && typeof data.at === 'number' && now() - data.at < ONLINE_MS && data.at <= now() + 30000);
+    return { online: fresh, seen: data && data.at, version: data && data.v, checkedAt:Date.now(), confidence:'confirmed' };
   }
-  async function heartbeat() {
-    const me = await session();
+  async function heartbeat(ctx) {
+    const me = await bounded(session(),ctx);
     const sent = Date.now();
-    const r = await call('PUT', 'pres/' + me.uid + '/' + me.uid, { at: { '.sv': 'timestamp' }, on: true, v: '5.5.0' });
+    const r = await call('PUT', 'pres/' + me.uid + '/' + me.uid, { at: { '.sv': 'timestamp' }, on: true, v: root.EyesBuild?.version || '6.8.1' }, {ctx});
     learn(r.data && r.data.at, sent);
   }
 
   // ---------------------------------------------------------------- the record
-  async function read() {
-    const me = await session();
-    const r = await call('GET', 'roam/' + me.uid, undefined, { etag: true });
+  async function read(ctx) {
+    const me = await bounded(session(),ctx);
+    const r = await call('GET', 'roam/' + me.uid, undefined, { etag: true, ctx });
     return { rec: r.data, etag: r.etag, me: me.uid };
   }
-  async function ensureRecord() {
-    const s = await read();
+  async function ensureRecord(ctx) {
+    const s = await read(ctx);
     if (s.rec) {
       if(s.rec.creatureId===creatureId())return s;
       if(s.rec.activeDeviceId!==s.me)throw err('Call the visiting Eye home before changing creatures.','away');
       const next={...s.rec,creatureId:creatureId(),generation:s.rec.generation+1,transferId:rid(20),sourceDeviceId:s.me,destinationDeviceId:s.me,leaseExpiresAt:0,lastUpdatedAt:{'.sv':'timestamp'},appearanceVersion:look().av};
-      const updated=await call('PUT','roam/'+s.me,next,{ifMatch:s.etag});return {rec:updated.data,etag:updated.etag,me:s.me};
+      const updated=await call('PUT','roam/'+s.me,next,{ifMatch:s.etag,ctx});return {rec:updated.data,etag:updated.etag,me:s.me};
     }
     const L = look();
     const rec = { creatureId: creatureId(), ownerUid: s.me, activeDeviceId: s.me, generation: 1, transferId: rid(20), phase: 'home',
       sourceDeviceId: s.me, destinationDeviceId: s.me, leaseExpiresAt: 0, lastUpdatedAt: { '.sv': 'timestamp' }, appearanceVersion: L.av };
     try {
       const sent = Date.now();
-      const r = await call('PUT', 'roam/' + s.me, rec, { ifMatch: s.etag || undefined });
+      const r = await call('PUT', 'roam/' + s.me, rec, { ifMatch: s.etag || undefined, ctx });
       learn(r.data && r.data.lastUpdatedAt, sent);
       return { rec: r.data, etag: r.etag, me: s.me };
     } catch (e) { if (e.code === 'conflict') return read(); throw e; }
   }
-  async function publishLook(force) {
-    const me = await session();
+  async function publishLook(force, ctx) {
+    const me = await bounded(session(),ctx);
     const L = look();
     if (!force && local().av === L.av) return L;
     if (!L.p) return L;
-    await call('PUT', 'look/' + me.uid, { p: L.p, skin: L.skin, av: L.av, at: { '.sv': 'timestamp' } });
+    await call('PUT', 'look/' + me.uid, { p: L.p, skin: L.skin, av: L.av, at: { '.sv': 'timestamp' } }, {ctx});
     save({ av: L.av });
     return L;
   }
-  // where is he, according to the server (null = not reachable)
-  async function where() {
-    const s = await read();
-    if (!s.rec) return { home: true, rec: null, me: s.me };
-    const home = s.rec.activeDeviceId === s.me;
-    if (!home) save({ lastVisit: { tid: s.rec.transferId, device: s.rec.activeDeviceId } });
-    save({ away: home ? null : { device: s.rec.activeDeviceId, gen: s.rec.generation, lease: s.rec.leaseExpiresAt, tid: s.rec.transferId } });
-    return { home, rec: s.rec, etag: s.etag, me: s.me, device: home ? null : s.rec.activeDeviceId, leaseLeft: home ? 0 : s.rec.leaseExpiresAt - now() };
+  // Observe authority without creating records, creatures or identities during recovery.
+  function validate(s) {
+    if (s.rec && (s.rec.ownerUid !== s.me || (s.rec.activeDeviceId !== s.me && s.rec.creatureId !== creatureId()))) throw err('Custody belongs to a different Eye. No changes made.', 'identity');
+    if (!s.rec && (local().away || local().pending)) throw err('Custody could not be confirmed. Reconnecting…', 'uncertain');
+  }
+  function remember(s) {
+    validate(s);
+    const r = s.rec, home = !r || r.activeDeviceId === s.me;
+    const pending = local().pending;
+    if (pending?.stage === 'commit' && r?.generation === pending.eg && (!pending.until || pending.until > now()-1500)) {
+      throw err('Checking the interrupted transfer. Reconnecting…','uncertain');
+    }
+    // A preparation request cannot move the Eye. A committed generation fences every older attempt.
+    if (pending && (home || r.generation > pending.eg)) {
+      root.EyesLife?.visitResult?.(pending.tid, r?.transferId === pending.tid && !home ? 'committed' : 'cancelled').catch(()=>{});
+    }
+    persist({away:home ? null : {device:r.activeDeviceId,gen:r.generation,lease:r.leaseExpiresAt,tid:r.transferId},
+      pending:null, ...(home ? {} : {lastVisit:{tid:r.transferId,device:r.activeDeviceId}})});
+    return {home,rec:r,etag:s.etag,me:s.me,device:home ? null : r.activeDeviceId,leaseLeft:home ? 0 : r.leaseExpiresAt-now()};
+  }
+  async function where() { return remember(await read()); }
+  let recovery = null;
+  // Compare-and-set plus the EXISTING server lease rules fence a desktop that renews/races recovery.
+  // No auto-recall of a live visit, no request replay, and never infer home from a failed read.
+  function reconcile() {
+    if (recovery) return recovery;
+    recovery = (async () => {
+      let s = await read(); validate(s);
+      if (s.rec && s.rec.activeDeviceId !== s.me && s.rec.leaseExpiresAt < now()-1500) {
+        try { await commitHome(s,rid(20),s.rec.activeDeviceId); }
+        catch (e) { if (!['conflict','denied'].includes(e.code)) throw e; }
+        s = await read();
+      }
+      return remember(s);
+    })().finally(()=>{recovery=null;});
+    return recovery;
   }
 
   // ---------------------------------------------------------------- launch
-  // prepare(): makes the request so the computer can get ready while the user is still pulling.
-  async function prepare(device) {
-    await renewRemembered(device);
-    await heartbeat().catch(() => {});
-    let s = await ensureRecord();
-    if (s.rec.activeDeviceId !== s.me) throw err('He is already away', 'away');
-    await publishLook(false);
-    const t = rid(20);
-    const req = { k: 'launch', from: s.me, to: device, eg: s.rec.generation, at: { '.sv': 'timestamp' }, exp: now() + 45000 };
-    await call('PUT', 'req/' + s.me + '/' + t, req);
-    save({ pending: { tid: t, device, eg: s.rec.generation, at: Date.now() } });
-    return { tid: t, device, eg: s.rec.generation, me: s.me };
+  async function prepare(device, ctx = attempt()) {
+    check(ctx); ctx.phase = 'preparation';
+    // Metadata refresh cannot write grants. A remembered guest renews only on this explicit launch.
+    await bounded(renewRemembered(device, ctx), ctx); check(ctx);
+    await heartbeat(ctx); check(ctx);
+    const initial = await read(ctx); check(ctx);
+    if (!initial.rec) throw err('Custody could not be confirmed. No launch sent.','uncertain');
+    const s = initial.rec.creatureId === creatureId() ? initial : await ensureRecord(ctx); check(ctx); validate(s);
+    if (s.rec.activeDeviceId !== s.me) {remember(s);throw err('He is already away','away');}
+    await publishLook(false,ctx); check(ctx);
+    const t = rid(20); ctx.tid = t; ctx.phase = 'request';
+    const P = {tid:t,device,eg:s.rec.generation,me:s.me,cid:s.rec.creatureId};
+    persist({pending:{...P,kind:'launch',stage:'request',at:Date.now()}});
+    await call('PUT','req/'+s.me+'/'+t,{k:'launch',from:s.me,to:device,eg:P.eg,at:{'.sv':'timestamp'},exp:now()+45000},{ctx});
+    check(ctx); return P;
   }
-  // waits for the computer's answer: 'ready' | 'nack:<why>' | 'timeout'
-  async function awaitReady(P, ms, signal) {
-    const end = Date.now() + (ms || 9000);
+  async function awaitReady(P, ms, signal, ctx = attempt(signal,ms || 9000)) {
+    ctx.phase = 'acknowledgement';
+    const end = Math.min(ctx.deadline,Date.now()+(ms || 9000));
+    let lastError = null;
     while (Date.now() < end) {
-      if (signal && signal.aborted) return 'cancelled';
+      check(ctx);
       try {
-        const { data } = await call('GET', 'req/' + P.me + '/' + P.tid, undefined, { timeout: 6000 });
+        const {data} = await call('GET','req/'+P.me+'/'+P.tid,undefined,{timeout:6000,ctx:{...ctx,deadline:end}});
+        lastError = null;
         if (!data) return 'gone';
-        if (data.nack) return 'nack:' + data.nack.why;
-        if (data.rdy && data.rdy.by === P.device) return 'ready';
-      } catch (e) { if (e.code !== 'offline') throw e; }
-      await sleep(350);
+        if (data.nack) return 'nack:'+data.nack.why;
+        if (data.rdy?.by === P.device) return 'ready';
+      } catch (e) { if (e.code !== 'offline') throw e; lastError = e; }
+      if (Date.now() < end) await bounded(sleep(Math.min(350,end-Date.now())),{...ctx,deadline:end}).catch(e=>{if(e.code!=='offline')throw e;});
     }
+    if (lastError) throw lastError;
     return 'timeout';
   }
-  // the moment of truth: compare-and-set generation g -> g+1 on the computer. true = he is gone.
-  async function commitLaunch(P) {
-    const s = await read();
-    if (!s.rec || s.rec.activeDeviceId !== s.me || s.rec.generation !== P.eg) throw err('Something changed; try again', 'conflict');
-    const rec = Object.assign({}, s.rec, { activeDeviceId: P.device, generation: P.eg + 1, transferId: P.tid, phase: 'away',
-      sourceDeviceId: s.me, destinationDeviceId: P.device, leaseExpiresAt: now() + LEASE_MS, lastUpdatedAt: { '.sv': 'timestamp' }, appearanceVersion: local().av || 0 });
-    if(root.EyesLife?.enabled?.())await root.EyesLife.trackVisit(P.tid,P.device,P.eg);
-    const sent = Date.now();let r;
-    try{r=await call('PUT', 'roam/' + s.me, rec, { ifMatch: s.etag });}
-    catch(error){if(error.code==='conflict')await root.EyesLife?.visitResult?.(P.tid,'cancelled').catch(()=>{});throw error;}
+  function requireTag(s) { if (!s.etag) throw err('The server did not supply a conditional custody token. No move was made.', 'conditional'); }
+  async function resolveWrite(error, wanted) {
+    // A lost PUT response is uncertain. This read has its own bounded request; never resend the move.
+    let s;
+    try { s = await read(); validate(s); } catch (_) { throw err('Checking the interrupted transfer. Keep EYES open to reconnect.', 'uncertain', {phase:'reconciliation'}); }
+    if (s.rec && s.rec.transferId === wanted.transferId && s.rec.generation >= wanted.generation && s.rec.activeDeviceId === wanted.activeDeviceId) return s;
+    if(error.code==='conflict') persist({pending:null});
+    remember(s);
+    throw error;
+  }
+  async function commitLaunch(P, ctx = attempt()) {
+    check(ctx); ctx.phase = 'commit';
+    const s = await read(ctx); validate(s); check(ctx); requireTag(s);
+    if (!s.rec || s.rec.activeDeviceId !== s.me || s.rec.generation !== P.eg || (P.cid && P.cid !== s.rec.creatureId)) throw err('Something changed; try again', 'conflict');
+    const rec = {...s.rec,activeDeviceId:P.device,generation:P.eg+1,transferId:P.tid,phase:'away',sourceDeviceId:s.me,
+      destinationDeviceId:P.device,leaseExpiresAt:now()+LEASE_MS,lastUpdatedAt:{'.sv':'timestamp'},appearanceVersion:local().av || 0};
+    if(root.EyesLife?.enabled?.()) await bounded(root.EyesLife.trackVisit(P.tid,P.device,P.eg),ctx);
+    check(ctx);
+    persist({pending:{...P,kind:'launch',stage:'commit',until:rec.leaseExpiresAt,at:Date.now()}});
+    let r;
+    try { r = await call('PUT','roam/'+s.me,rec,{ifMatch:s.etag,strictCAS:true,ctx}); }
+    catch (e) {
+      if (e.code === 'denied') {persist({pending:null});throw e;}
+      if (!['offline','cancelled','conflict','server'].includes(e.code)) throw e;
+      const current = await resolveWrite(e,rec); r = {data:current.rec};
+    }
     await root.EyesLife?.visitResult?.(P.tid,'committed').catch(()=>{});
-    learn(r.data && r.data.lastUpdatedAt, sent);
-    save({ away: { device: P.device, gen: P.eg + 1, lease: r.data.leaseExpiresAt, tid: P.tid }, pending: null, lastVisit: { tid: P.tid, device: P.device } });
-    call('DELETE', 'req/' + s.me + '/' + P.tid).catch(() => {});
-    // 5.3: the custody receipt for this visit, so whatever he discovers there can follow him home (best effort;
-    // the computer writes the same receipt when it lands)
-    try { if (root.EyesExperience) EyesExperience.custody(P.tid, P.device, isYard(P.device)); } catch (e) {}
+    remember({rec:r.data,me:s.me});
+    call('DELETE','req/'+s.me+'/'+P.tid).catch(()=>{});
+    try { root.EyesExperience?.custody(P.tid,P.device,isYard(P.device)); } catch (_) {}
     return r.data;
   }
   async function cancel(P) {
-    save({ pending: null });
-    if (P && P.tid) await call('DELETE', 'req/' + P.me + '/' + P.tid).catch(() => {});
+    const pending = local().pending;
+    if (pending?.stage === 'commit') return; // reconcile before discarding an uncertain custody write
+    if (!P || !pending || pending.tid === P.tid) persist({pending:null});
+    if (P?.tid) await call('DELETE','req/'+P.me+'/'+P.tid).catch(()=>{});
   }
 
   // ---------------------------------------------------------------- recall
-  // Asks the computer to let him go; resolves when he is home (committed) or with {waiting, until}.
   async function recall(onStage, signal) {
-    let s = await read();
-    if (!s.rec || s.rec.activeDeviceId === s.me) { save({ away: null }); return { home: true, already: true }; }
-    const device = s.rec.activeDeviceId, gen = s.rec.generation;
-    save({ lastVisit: { tid: s.rec.transferId, device } });                // 5.3: which visit he is coming home from
-    const t = rid(20);
-    let asked = false;
-    try {
-      await call('PUT', 'req/' + s.me + '/' + t, { k: 'recall', from: device, to: s.me, eg: gen, at: { '.sv': 'timestamp' }, exp: now() + 45000 });
-      asked = true;
-    } catch (e) { if (e.code === 'offline') throw e; }     // denied: the device may already be unpaired - commit below decides
-    onStage && onStage('asking');
-    const end = Date.now() + 11000;
+    let s = await read(); validate(s);
+    if (!s.rec || s.rec.activeDeviceId === s.me) {remember(s); return {home:true,already:true};}
+    const device = s.rec.activeDeviceId, gen = s.rec.generation, t = rid(20);
+    persist({lastVisit:{tid:s.rec.transferId,device},pending:{tid:t,device,eg:gen,kind:'recall',stage:'request',at:Date.now()}});
+    const ctx = attempt(signal); ctx.phase = 'recall';
+    let asked = false, lastError = null;
+    try {await call('PUT','req/'+s.me+'/'+t,{k:'recall',from:device,to:s.me,eg:gen,at:{'.sv':'timestamp'},exp:now()+45000},{ctx});asked=true;}
+    catch(e) {if(e.code !== 'denied') throw e;}
+    onStage?.('asking');
     let released = false;
-    while (asked && Date.now() < end) {
-      if (signal && signal.aborted) return { cancelled: true };
-      await sleep(400);
+    while (asked && Date.now() < ctx.deadline) {
+      check(ctx);
       try {
-        const { data } = await call('GET', 'req/' + s.me + '/' + t, undefined, { timeout: 6000 });
-        if (data && data.rel && data.rel.gen === gen) { released = true; break; }
-        const cur = await read();
-        if (cur.rec && cur.rec.activeDeviceId === s.me) { save({ away: null }); call('DELETE', 'req/' + s.me + '/' + t).catch(() => {}); return { home: true, by: 'computer' }; }
-      } catch (e) { if (e.code !== 'offline') throw e; }
+        const {data} = await call('GET','req/'+s.me+'/'+t,undefined,{timeout:6000,ctx});
+        lastError = null;
+        if (data?.rel?.gen === gen) {released=true;break;}
+        const cur = await read(ctx); validate(cur);
+        if (cur.rec?.activeDeviceId === s.me) {remember(cur);return {home:true,by:'computer'};}
+      } catch(e) {if(e.code !== 'offline') throw e;lastError=e;}
+      if(Date.now()<ctx.deadline) await bounded(sleep(Math.min(400,ctx.deadline-Date.now())),ctx).catch(e=>{lastError=e;});
     }
-    s = await read();
-    if (s.rec && s.rec.activeDeviceId === s.me) { save({ away: null }); return { home: true, by: 'computer' }; }
-    const leaseOver = s.rec && s.rec.leaseExpiresAt < now() - 1500;
-    if (!released && !leaseOver) {
-      // try anyway: if the computer was unpaired the rules allow it; otherwise we wait for the lease
-      try { return await commitHome(s, t, device); } catch (e) { if (e.code !== 'denied' && e.code !== 'conflict') throw e; }
-      call('DELETE', 'req/' + s.me + '/' + t).catch(() => {});
-      return { waiting: true, until: s.rec.leaseExpiresAt, device };
-    }
-    return commitHome(s, t, device);
+    s = await read(); validate(s);
+    if (s.rec?.activeDeviceId === s.me) {remember(s);return {home:true,by:'computer'};}
+    // Never apply a release acknowledgement to a different visit or a renewed generation.
+    if (s.rec?.activeDeviceId !== device || s.rec.generation !== gen) {remember(s);throw err('The visit changed. Checking its current location.','conflict');}
+    if (released || s.rec.leaseExpiresAt < now()-1500) return commitHome(s,t,device);
+    if(lastError) throw lastError;
+    remember(s);
+    return {waiting:true,until:s.rec.leaseExpiresAt,device};
   }
-  async function commitHome(s, t, device) {
-    const rec = Object.assign({}, s.rec, { activeDeviceId: s.me, generation: s.rec.generation + 1, transferId: t, phase: 'home',
-      sourceDeviceId: device, destinationDeviceId: s.me, leaseExpiresAt: 0, lastUpdatedAt: { '.sv': 'timestamp' } });
-    await call('PUT', 'roam/' + s.me, rec, { ifMatch: s.etag });
-    save({ away: null });
-    call('DELETE', 'req/' + s.me + '/' + t).catch(() => {});
-    return { home: true, by: 'recall' };
+  async function commitHome(s,t,device) {
+    validate(s); requireTag(s);
+    const rec = {...s.rec,activeDeviceId:s.me,generation:s.rec.generation+1,transferId:t,phase:'home',sourceDeviceId:device,
+      destinationDeviceId:s.me,leaseExpiresAt:0,lastUpdatedAt:{'.sv':'timestamp'}};
+    persist({pending:{tid:t,device,eg:s.rec.generation,kind:'recall',stage:'commit',until:s.rec.leaseExpiresAt,at:Date.now()}});
+    let r;
+    try {r=await call('PUT','roam/'+s.me,rec,{ifMatch:s.etag,strictCAS:true});}
+    catch(e) {if(e.code==='denied'){persist({pending:null});throw e;}if(!['offline','conflict','server'].includes(e.code))throw e;const current=await resolveWrite(e,rec);r={data:current.rec};}
+    remember({rec:r.data,me:s.me});
+    call('DELETE','req/'+s.me+'/'+t).catch(()=>{});
+    return {home:true,by:'recall'};
   }
 
   // ---------------------------------------------------------------- 5.5 Shared Backyard (guest side)
@@ -399,15 +486,15 @@
     save({ yards });
     return yards[info.device];
   }
-  async function renewRemembered(device) {
+  async function renewRemembered(device, ctx) {
     if ((local().revoking || {})[device]) throw err('This connection is being removed.', 'revoked');
     const y=(local().yards||{})[device];if(!y?.remembered)return;
     const me=await session();
-    const t=(await call('GET','ytrust/'+me.uid+'/'+device)).data;
+    const t=(await call('GET','ytrust/'+me.uid+'/'+device,undefined,{ctx})).data;
     if(!t||t.inv!==y.inv)throw err('This desktop connection was revoked. Pair again.','revoked');
     const exp=now()+GRANT_MS;
-    await call('PUT','guest/'+me.uid+'/'+device,{inv:t.inv,name:t.name,exp,at:{'.sv':'timestamp'}});
-    await call('PUT','ydoor/'+device+'/'+me.uid,{at:{'.sv':'timestamp'}});
+    await call('PUT','guest/'+me.uid+'/'+device,{inv:t.inv,name:t.name,exp,at:{'.sv':'timestamp'}},{ctx});
+    await call('PUT','ydoor/'+device+'/'+me.uid,{at:{'.sv':'timestamp'}},{ctx});
     const all=Object.assign({},local().yards);all[device]={...y,name:t.name,exp};save({yards:all});
   }
   async function renameYard(device,name) {
@@ -420,8 +507,8 @@
     for (const [id, y] of Object.entries(local().yards || {})) if (y && (y.remembered || y.exp > t)) out[id] = y;
     return out;
   }
-  async function refreshYards() {
-    await retryRevocations();
+  async function refreshYards(readOnly = false) {
+    if (!readOnly) await retryRevocations();
     const me = await session(), trusts = (await call('GET','ytrust/'+me.uid)).data || {}, all = {...local().yards};
     for (const [id,y] of Object.entries(all)) if (y.remembered && !trusts[id]) delete all[id];
     for (const [id,t] of Object.entries(trusts)) {
@@ -486,9 +573,10 @@
     yardCall: (method, path, body) => call(method, path, body, { timeout: 8000 }).then((r) => r.data),      // 5.5: desktop battles (eyes-yard-battle.js)
     me: () => session().then((u) => u.uid),
     inspect, pair, devices, unpair, presence, heartbeat,
-    where, prepare, awaitReady, commitLaunch, cancel, recall,
+    where, reconcile, attempt, prepare, awaitReady, commitLaunch, cancel, recall,
+    connection: () => ({lastSuccess, backyard:yardWarning}),
     cached: () => local(), now, look, phoneName,
     _offset: () => offset,
-    _etagBlocked: () => etagBlocked
+    _etagBlocked: () => false
   };
 })(window);
