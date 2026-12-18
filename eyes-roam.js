@@ -243,7 +243,7 @@
   async function heartbeat(ctx) {
     const me = await bounded(session(),ctx);
     const sent = Date.now();
-    const r = await call('PUT', 'pres/' + me.uid + '/' + me.uid, { at: { '.sv': 'timestamp' }, on: true, v: root.EyesBuild?.version || '6.8.2' }, {ctx});
+    const r = await call('PUT', 'pres/' + me.uid + '/' + me.uid, { at: { '.sv': 'timestamp' }, on: true, v: (root.EyesBuild?.version || '6.8.2').slice(0, 10) + (root.EyesIris ? '+iris1' : '') }, {ctx});
     learn(r.data && r.data.at, sent);
   }
 
@@ -615,6 +615,7 @@
     yardCall: (method, path, body) => call(method, path, body, { timeout: 8000 }).then((r) => r.data),      // 5.5: desktop battles (eyes-yard-battle.js)
     me: () => session().then((u) => u.uid),
     inspect, pair, devices, unpair, presence, heartbeat,
+    announce: async () => heartbeat(attempt()),                  // 7.0: tell the computer what this EYES understands, without a new launch
     where, reconcile, diagnostics, attempt, prepare, awaitReady, commitLaunch, cancel, recall,
     connection: () => ({lastSuccess, backyard:yardWarning}),
     cached: () => local(), now, look, phoneName,

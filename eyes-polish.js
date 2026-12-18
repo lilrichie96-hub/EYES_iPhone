@@ -46,52 +46,103 @@
     }
     return out;
   }
+  // Opening is synchronous: the very first frame the drawer is visible, it is already a speck at the pupil.
+  let pourState = null;
+  function finishPour() {
+    if (!pourState) return;
+    const st = pourState;
+    pourState = null;
+    clearTimeout(st.timer);
+    st.layer.remove();
+    st.hiddenTiles.forEach((t) => { t.style.opacity = ''; });
+    st.drawer.classList.remove('pouring');
+  }
   function drawerOpened() {
     launchedSinceOpen = false;
+    finishPour();
     renderRecents();
     syncScrubber();
     const d = $('drawer');
     if (!d || !motionOn() || !d.animate) return;
     const h = host();
-    if (h) h.react('pour');
+    d.classList.add('pouring');                 // no CSS rise: the pour owns the entrance
     const p = pupilPoint();
-    // wait one frame so the grid has its layout
-    requestAnimationFrame(() => {
-      const box = d.getBoundingClientRect();
-      const ox = p.x - box.left, oy = p.y - box.top;
-      d.classList.add('pouring');
-      const far = Math.hypot(Math.max(ox, box.width - ox), box.height + Math.abs(oy)) + 40;
+    const box = d.getBoundingClientRect();        // final layout, before any transform
+    const tiles = visibleTiles(d, 24);
+    // measure every icon now, while the sheet is untransformed
+    tiles.forEach((t) => { const im = t.el.querySelector('img'); t.ir = im ? im.getBoundingClientRect() : null; t.img = im; });
+    const layer = document.createElement('div');
+    layer.className = 'polish-gulp';
+    document.body.append(layer);
+    const st = { drawer: d, layer, hiddenTiles: [], timer: 0 };
+    pourState = st;
+    tiles.forEach(({ el }) => { el.style.transition = 'none'; el.style.opacity = '0'; st.hiddenTiles.push(el); });
+    if (h) h.react('pour');
+
+    // 1 · a bloom of light at the pupil: the drawer is born there
+    const bloom = document.createElement('div');
+    bloom.className = 'polish-bloom';
+    Object.assign(bloom.style, { left: p.x + 'px', top: p.y + 'px' });
+    layer.append(bloom);
+    try {
+      bloom.animate(
+        [
+          { transform: 'translate(-50%, -50%) scale(0.2)', opacity: 0 },
+          { transform: 'translate(-50%, -50%) scale(1)', opacity: 1, offset: 0.3 },
+          { transform: `translate(-50%, ${box.top - p.y}px) scale(1.6, 0.5)`, opacity: 0 }
+        ],
+        { duration: 620, easing: 'cubic-bezier(0.3, 0.6, 0.3, 1)', fill: 'forwards' }
+      );
+    } catch (e) {}
+
+    // 2 · the sheet itself grows out of the pupil and drops into place
+    const cx = box.left + box.width / 2, cy = box.top + box.height / 2;
+    const radius = getComputedStyle(d).borderRadius || '22px';
+    try {
+      d.animate(
+        [
+          { transform: `translate(${p.x - cx}px, ${p.y - cy}px) scale(0.04, 0.03)`, borderRadius: '50%', opacity: 0, filter: 'blur(6px)' },
+          { opacity: 1, filter: 'blur(2px)', offset: 0.22 },
+          { transform: `translate(${(p.x - cx) * 0.15}px, ${(p.y - cy) * 0.12}px) scale(0.86, 0.7)`, borderRadius: '42%', filter: 'blur(0px)', offset: 0.5 },
+          { transform: 'translate(0, -4px) scale(1.012, 1.03)', borderRadius: radius, offset: 0.8 },
+          { transform: 'none', borderRadius: radius, opacity: 1, filter: 'none' }
+        ],
+        { duration: 600, easing: 'cubic-bezier(0.25, 0.75, 0.3, 1)' }
+      );
+    } catch (e) {}
+
+    // 3 · then the apps come out of the pupil one by one and land in their places
+    const n = tiles.length;
+    tiles.forEach(({ el, r }, i) => {
+      const img = tiles[i].img, ir = tiles[i].ir;
+      if (!img || !ir || ir.width < 4) { el.style.opacity = ''; return; }
+      const f = document.createElement('div');
+      f.className = 'polish-flyer';
+      Object.assign(f.style, { left: ir.left + 'px', top: ir.top + 'px', width: ir.width + 'px', height: ir.height + 'px' });
+      const c = img.cloneNode(); c.removeAttribute('loading');
+      Object.assign(c.style, { width: ir.width + 'px', height: ir.height + 'px' });
+      f.append(c);
+      layer.append(f);
+      const dx = p.x - (ir.left + ir.width / 2), dy = p.y - (ir.top + ir.height / 2);
+      const side = (ir.left + ir.width / 2 - p.x) * 0.18;
       try {
-        d.animate(
+        const a = f.animate(
           [
-            { clipPath: `circle(0px at ${ox}px ${oy}px)`, opacity: 0.4 },
-            { clipPath: `circle(${far * 0.55}px at ${ox}px ${oy}px)`, opacity: 1, offset: 0.45 },
-            { clipPath: `circle(${far}px at ${ox}px ${oy}px)`, opacity: 1 }
+            { transform: `translate(${dx}px, ${dy}px) scale(0.1)`, opacity: 0 },
+            { transform: `translate(${dx * 0.5 + side}px, ${dy * 0.62}px) scale(0.55)`, opacity: 1, offset: 0.4 },
+            { transform: 'translate(0, -3px) scale(1.08)', offset: 0.82 },
+            { transform: 'none', opacity: 1 }
           ],
-          { duration: 560, easing: 'cubic-bezier(0.3, 0.7, 0.2, 1)' }
-        ).finished.then(() => d.classList.remove('pouring'), () => d.classList.remove('pouring'));
-      } catch (e) { d.classList.remove('pouring'); }
-      const tiles = visibleTiles(d, 30);
-      tiles.forEach(({ el, r }, i) => {
-        const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
-        const dx = p.x - cx, dy = p.y - cy;
-        const swirl = (i % 2 ? 1 : -1) * (8 + (i % 5) * 3);
-        try {
-          el.animate(
-            [
-              { transform: `translate(${dx}px, ${dy}px) scale(0.12) rotate(${swirl}deg)`, opacity: 0 },
-              { opacity: 1, offset: 0.35 },
-              { transform: 'translate(0, 0) scale(1.06) rotate(0deg)', offset: 0.78 },
-              { transform: 'none', opacity: 1 }
-            ],
-            { duration: 620, delay: 70 + i * 16, easing: 'cubic-bezier(0.2, 0.8, 0.25, 1)', fill: 'backwards' }
-          );
-        } catch (e) {}
-      });
+          { duration: 520, delay: 200 + i * 26, easing: 'cubic-bezier(0.3, 0.6, 0.25, 1)', fill: 'both' }
+        );
+        a.finished.then(() => { el.style.transition = 'opacity 140ms ease'; el.style.opacity = ''; f.remove(); }, () => {});
+      } catch (e) { el.style.opacity = ''; f.remove(); }
     });
+    st.timer = setTimeout(finishPour, 200 + n * 26 + 520 + 200);
   }
   function drawerClosing() {
     hideScrubBubble();
+    finishPour();
     const d = $('drawer');
     if (!d || d.hidden || launchedSinceOpen || !motionOn() || !d.animate) return;
     const h = host();
@@ -204,6 +255,10 @@
       }
     }
     const show = tiles.length >= 2 && grid.children.length >= 8;
+    const sig = show ? tiles.map((t) => t.dataset.id).join('|') : '';
+    // same apps as already shown: keep the nodes (and anything animating them)
+    if (sig && row.dataset.sig === sig && row.children.length === tiles.length) { row.hidden = false; if (drawer) drawer.classList.add('has-recents'); return; }
+    row.dataset.sig = sig;
     row.replaceChildren(...(show ? tiles : []));
     row.hidden = !show;
     if (drawer) drawer.classList.toggle('has-recents', show);
@@ -571,12 +626,7 @@
   // =====================================================================================================
   function boot() {
     // iPhone has no Android app drawer. Keep the genuine clock, remarks and ability beckon.
-    if (root.EYES_IOS_ABILITIES) {
-      clock($('clock')?.textContent || '');
-      watchSatellite();
-      watchOptic();
-      return;
-    }
+    if (root.EYES_IOS_ABILITIES) { clock($('clock')?.textContent || ''); watchSatellite(); watchOptic(); return; }
     watchDrawer();
     watchSatellite();
     watchOptic();

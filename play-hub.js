@@ -43,6 +43,9 @@
   function choiceAvailable(id) {
     // ask the ability itself (registered with wheel:false so the wheel never lists it)
     try {
+      const own = CHOICES.find((c) => c.id === id);
+      if (own && own.open) return !own.when || !!own.when();           // 7.0: a door to a scene of its own
+      if (id === 'contacthub') return !!ability('contacthub');
       if (['play','arcade','contact'].includes(id)) return !!(root.HavenDNA && HavenDNA.has()) && !!ability('play');
       // 5.3: the iPhone web app joins Free Roam (secure context needed for crypto.subtle: the site is https)
       if (id === 'slingshot') return (!root.EYES_WEB || !!root.EYES_IOS_ABILITIES) && !!(root.EyesFirebase && root.EyesRoam && root.crypto && crypto.subtle) && !!ability('slingshot');
@@ -63,8 +66,9 @@
     const side = roomBelow < 0 || g.w > g.h * 1.3;
     const spread = side ? 0 : 0.7;
     list.forEach((b, i) => {
-      const k = n === 1 ? 0 : (i === 0 ? -1 : 1);
-      const a = side ? (k < 0 ? Math.PI : 0) : Math.PI / 2 - k * spread;
+      const k = n === 1 ? 0 : i / (n - 1) * 2 - 1;                       // 7.0: two, three or four buds share the same fan
+      const wide = n > 2 ? 0.98 : spread;
+      const a = side ? (n > 2 ? Math.PI * (1 - i / (n - 1)) : k < 0 ? Math.PI : 0) : Math.PI / 2 - k * wide;
       b.a = a;
       b.hx = g.cx + Math.cos(a) * dist; b.hy = g.cy + Math.sin(a) * dist;
       b.hx = clamp(b.hx, BUD_R + 40, g.w - BUD_R - 40);
@@ -209,7 +213,8 @@
     if (api) api.done('hub:' + id);
     // the chosen ability takes over the iris in the same frame (launch() checks the home screen is free)
     let ok = false;
-    try { ok = !!(root.EyesAbility && EyesAbility.launch(id, 'hub')); } catch (e) { ok = false; }
+    const own = CHOICES.find((c) => c.id === id);
+    try { ok = own && own.open ? own.open() !== false : !!(root.EyesAbility && EyesAbility.launch(id, 'hub')); } catch (e) { ok = false; }
     if (!ok) { try { root.EyesSocial && EyesSocial.caption && EyesSocial.caption(id === 'slingshot' ? 'Slingshot isn’t available right now.' : 'Play isn’t available right now.'); } catch (e) {} }
     return ok;
   }
@@ -264,9 +269,9 @@
         B.ttilt = -Math.cos(b.a) * 0.06; B.tpupil = H.press >= 0 ? 1.22 : 1.12;
       } else if (H.motion && now > H.glanceAt) {
         // he glances between the two choices, and back at you now and then
-        H.glance = (H.glance + 1) % 3;
+        const turns = H.buds.length + 1; H.glance = (H.glance + 1) % turns;
         const b = H.buds[H.glance % H.buds.length];
-        if (H.glance === 2) { B.tgx = 0; B.tgy = 0.08; B.tpupil = 1.04; } else { gazeAt(b.hx, b.hy, 0.85); B.tpupil = 1.1; }
+        if (H.glance === turns - 1) { B.tgx = 0; B.tgy = 0.08; B.tpupil = 1.04; } else { gazeAt(b.hx, b.hy, 0.85); B.tpupil = 1.1; }
         B.tdx = 0; B.tdy = 0; B.ttilt = 0;
         H.glanceAt = now + (H.gentle ? 1700 : 1150) + Math.random() * 700;
       }
@@ -387,8 +392,10 @@
  }
  root.EyesPlayHub = createHub({id:'playhub',dom:'eyesPlayHub',label:'Play',choices:[
   {id:'arcade',label:'Eye Arcade',icon:'M4 8h16v12H4z M8 4v4 M16 4v4 M8 12v4 M6 14h4 M16 13h1 M18 16h1',hint:'Small games, at home'},
-  {id:'play',label:'Play Together',icon:'M2 12a4 4 0 1 0 8 0a4 4 0 1 0 -8 0 M14 12a4 4 0 1 0 8 0a4 4 0 1 0 -8 0',hint:'Games and company, right here'}]});
+  {id:'play',label:'Play Together',icon:'M2 12a4 4 0 1 0 8 0a4 4 0 1 0 -8 0 M14 12a4 4 0 1 0 8 0a4 4 0 1 0 -8 0',hint:'Games and company, right here'},
+  {id:'contacthub',label:'Eye Contact',icon:'M2 12Q12 1 22 12Q12 23 2 12 M8 12a4 4 0 1 0 8 0a4 4 0 1 0 -8 0',hint:'Friends, or a solo duel'}]});
  root.EyesContactHub = createHub({id:'contacthub',dom:'eyesContactHub',label:'Eye Contact',icon:'M2 12Q12 1 22 12Q12 23 2 12 M8 12a4 4 0 1 0 8 0a4 4 0 1 0 -8 0',choices:[
-  {id:'contact',label:'Eye Contact',icon:'M2 12Q12 1 22 12Q12 23 2 12 M9 12h6',hint:'Friends, visits and trading'},
-  {id:'slingshot',label:'Slingshot',icon:'M7 21v-7L3 5 M7 14l4-9 M11 5l8 1 M17 3l4 3-4 3',hint:'Send your Eye to a trusted desktop'}]});
+  {id:'contact',label:'Friends',icon:'M2 12a4 4 0 1 0 8 0a4 4 0 1 0 -8 0 M14 12a4 4 0 1 0 8 0a4 4 0 1 0 -8 0 M10 12h4',hint:'Friends, visits and trading'},
+  {id:'solo',label:'Solo duel',icon:'M2 12Q12 1 22 12Q12 23 2 12 M12 7v10 M8.5 10.5 12 7l3.5 3.5',hint:'Battle a computer Eye, no internet needed',when:()=>root.EyesSolo&&root.HavenDNA&&HavenDNA.has(),open:()=>EyesSolo.open()},
+  {id:'near',label:'Nearby',icon:'M5 8a3 3 0 1 0 6 0a3 3 0 1 0 -6 0 M13 16a3 3 0 1 0 6 0a3 3 0 1 0 -6 0 M15 5a6 6 0 0 1 4 4 M5 15a6 6 0 0 0 4 4',hint:'Battle someone beside you, no internet needed',when:()=>root.EyesNear&&EyesNear.available()&&root.HavenDNA&&HavenDNA.has(),open:()=>EyesNear.open()}]});
 })(window);

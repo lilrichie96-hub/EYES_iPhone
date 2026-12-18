@@ -72,7 +72,6 @@
   top: auto;
   bottom: calc(100% + 1px);
 }
-
 /* 4.6.6: ability-wheel.js places each label (left/top/width inline) where the layout search put it */
 .ability-item .ability-label {
   transform: translate(-50%, -50%);

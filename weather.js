@@ -520,8 +520,9 @@
     if (data && p) {
       const age = svc.age();
       const stale = age > D.STALE_MS;
-      setText(upd, (svc.busy ? 'Updating… ' : '') + (stale ? 'Updated ' + D.ago(age) : 'Updated ' + D.fmtClock(Math.floor(data.fetchedAt / 1000), data, H12)) + (data.tz ? ' · ' + tzShort(data) : ''));
-      upd.classList.toggle('stale', stale);
+      const saved = navigator.onLine === false || !!svc.error;
+      setText(upd, (saved ? 'Saved forecast · ' : svc.busy ? 'Updating… ' : '') + (stale ? 'Updated ' + D.ago(age) : 'Updated ' + D.fmtClock(Math.floor(data.fetchedAt / 1000), data, H12)) + (data.tz ? ' · ' + tzShort(data) : ''));
+      upd.classList.toggle('stale', stale || saved);
     } else { setText(upd, svc.busy ? 'Sensing the sky…' : ''); upd.classList.remove('stale'); }
     const empty = $('wxEmpty'), main = $('weather').querySelector('.wx-main');
     const facts = $('wxFacts'), when = $('wxWhen');
@@ -534,7 +535,7 @@
       } else if (v.kind === 'loading') {
         empty.append(el('p', { class: 'wx-empty-title', text: 'Sensing the sky…' }));
       } else {
-        empty.append(el('p', { class: 'wx-empty-title', text: 'He can’t sense the weather right now' }), el('p', { class: 'wx-empty-text', text: v.message }),
+        empty.append(el('p', { class: 'wx-empty-title', text: 'He can’t sense the weather right now' }), el('p', { class: 'wx-empty-text', text: navigator.onLine === false || (svc.error && svc.error.code === 'offline') ? 'A connection is needed to fetch a forecast. Connect to the internet and try again.' : v.message }),
           btn('Try again', 'primary', () => manualRefresh(), { id: 'wxRetry' }));
       }
       $('wxDial').setAttribute('aria-valuetext', 'No forecast');
@@ -884,7 +885,7 @@
     const explain = el('p', { class: 'wx-explain', text: 'Optional. Android asks first. EYES takes one approximate fix, rounds it to about 1 km, and uses it only to fetch the forecast. No tracking, nothing in the background. A city works just as well.' });
     const panel = el('div', { class: 'wx-place-panel' },
       el('div', { class: 'wx-place-head' }, el('h2', { text: 'Where is outside?' }), btn('', 'wx-icon', () => closePlace(), { id: 'wxPlaceClose', icon: I.close, 'aria-label': 'Close' })),
-      el('label', { class: 'wx-search' }, input), status, results, locate, explain,
+      el('label', { class: 'wx-search' }, input), status, results, ...(inApp() ? [] : [locate, explain]),
       el('p', { class: 'wx-credit', text: 'Place search by Open-Meteo.com' }));
     panel.tabIndex = -1;
     const sheet = el('div', { id: 'wxPlace', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Weather location', hidden: true }, panel);
@@ -902,7 +903,8 @@
     $('wxPlaceResults').replaceChildren();
     $('wxPlaceStatus').textContent = svc.prefs.place ? 'Now: ' + placeLabel(svc.prefs.place) : '';
     $('wxPlaceSearch').value = '';
-    $('wxLocate').disabled = false;
+    const locate = $('wxLocate');
+    if (locate) locate.disabled = false;
     setTimeout(() => { try { $('wxPlaceSearch').focus({ preventScroll: true }); } catch {} }, 60);
   }
   function closePlace() {
@@ -921,6 +923,8 @@
     const seq = ++PL.seq;
     const list = $('wxPlaceResults'), st = $('wxPlaceStatus');
     if (q.length < 2) { list.replaceChildren(); st.textContent = ''; return; }
+    list.replaceChildren();
+    if (navigator.onLine === false) { st.textContent = 'A connection is needed to search for a city.'; return; }
     st.textContent = 'Searching…';
     try {
       const res = await D.searchPlaces(q, { lang: (langs()[0] || 'en') });
@@ -933,7 +937,7 @@
       }));
     } catch (e) {
       if (seq !== PL.seq) return;
-      st.textContent = (e && e.message) || 'Place search isn’t available right now.';
+      st.textContent = (e && e.code === 'offline') ? 'A connection is needed to search for a city.' : (e && e.message) || 'Place search isn’t available right now.';
     }
   }
   function choosePlace(p) {
@@ -984,6 +988,7 @@
   }
   async function askDevice() {
     const st = $('wxPlaceStatus'), b = $('wxLocate');
+    if (inApp() || !b) return;
     b.disabled = true;
     try { $('wxPlace').querySelector('.wx-place-panel').focus({ preventScroll: true }); } catch {}
     st.textContent = 'Asking for your approximate location…';
@@ -1053,7 +1058,7 @@
       row('Units', 'Auto follows your region.', unitSel, 'wxUnitRow'),
       placeBtn,
       row('Forecast', 'Not updated yet', refresh, 'wxRefreshRow'),
-      el('p', { class: 'detail', text: 'Forecasts by Open-Meteo.com (CC BY 4.0). Only the place you choose is sent to fetch them; device location is optional, approximate and never tracked. EYES refreshes about every 45 minutes while he’s on screen, and never in the background.' }));
+      el('p', { class: 'detail', text: 'Forecasts by Open-Meteo.com (CC BY 4.0). Only the city or postal code you choose is sent to fetch them. EYES refreshes about every 45 minutes while he’s on screen, and never in the background.' }));
     if (anchor) settings.insertBefore(group, anchor); else settings.append(group);
     syncOptic();
   }
@@ -1066,7 +1071,7 @@
     setText($('wxOpticPlaceText'), p.place ? placeLabel(p.place) : 'Not set · choose a city or postal code');
     const small = $('wxRefreshRow').querySelector('small');
     const age = svc.age();
-    setText(small, svc.busy ? 'Updating…' : svc.error && (!svc.data || age > D.STALE_MS) ? svc.error.message : svc.data ? 'Updated ' + D.ago(age) : p.place ? 'Not updated yet' : 'Choose a location first');
+    setText(small, svc.busy ? 'Updating…' : svc.data ? ((navigator.onLine === false || svc.error) ? 'Saved forecast · ' : '') + 'Updated ' + D.ago(age) : svc.error ? svc.error.message : p.place ? 'Not updated yet' : 'Choose a location first');
     $('wxUnit').querySelector('option[value="auto"]').textContent = 'Auto (' + (D.resolveUnit({ unit: 'auto' }, p.place, langs()) === 'F' ? '°F' : '°C') + ')';
   }
 

@@ -312,6 +312,19 @@ window.createIris = function ({
     const breath = 0.5 + 0.5 * Math.sin(elapsed / 510 + (audio.hash % 19));
     return limit(0.24 + 0.31 * breath + 0.34 * beat + 0.1 * second);
   }
+  // 4.4.2 Cymatics state and the synthetic beat it follows when there is no live capture.
+  const cymatics = { lastT: 0, flow: 0, speed: 0, settle: 0, track: null, born: 0, ripples: [], beatIndex: -1 };
+  function beatPeriod() {
+    return 445 + (audio.hash % 180);
+  }
+  function beatAt(t, pace = 1) {
+    const elapsed = Math.max(0, t - audio.started) * pace,
+      period = beatPeriod();
+    return Math.exp(-Math.pow(((elapsed % period) / period) / 0.12, 2));
+  }
+  function beatCount(t, pace = 1) {
+    return Math.floor((Math.max(0, t - audio.started) * pace) / beatPeriod());
+  }
   // The halo is drawn inside the clipped eyeball, in the same coordinate system
   // as the pupil and iris. It fades in and out with the approved music morph.
   function paintMusic(
@@ -341,6 +354,25 @@ window.createIris = function ({
     const phase = audio.playing && !still ? ((clock - audio.started) / 760) * mood.pace : 0;
     const seed = audio.hash % 360;
     const spinAngle = spinNow(t);
+    // 4.4.2 Cymatics: every song gets its own standing-wave figure, picked from its title and artist, so
+    // the same song always draws the same shape and the next one draws a new one.
+    const lobes = 3 + (audio.hash % 5),
+      lobes2 = lobes + 1 + ((audio.hash >>> 3) % 3),
+      swirl = (audio.hash >>> 6) % 2 ? 1 : -1;
+    // A continuous flow clock: it slows to a drift on pause instead of snapping back to the start.
+    const dtF = cymatics.lastT ? Math.max(0, Math.min(80, t - cymatics.lastT)) : 0;
+    cymatics.lastT = t;
+    if (cymatics.track !== audio.track) {
+      cymatics.track = audio.track;
+      cymatics.born = t;
+      cymatics.ripples.length = 0;
+    }
+    const flowSpeed = still ? 0 : audio.playing ? mood.pace : 0.12;
+    cymatics.speed += (flowSpeed - cymatics.speed) * Math.min(1, dtF / 700);
+    cymatics.flow += (dtF / 760) * cymatics.speed;
+    cymatics.settle += ((audio.playing ? 1 : 0.28) - cymatics.settle) * Math.min(1, dtF / 900);
+    const flow = cymatics.flow,
+      figureIn = still ? 1 : HavenPresence.ease(limit((t - cymatics.born) / 900));
     ctx.save();
     ctx.lineCap = 'round';
     ctx.globalCompositeOperation = 'screen';
@@ -356,7 +388,7 @@ window.createIris = function ({
       const angle = -Math.PI / 2 + (TAU * i) / SEGMENTS + spinAngle;
       const a = (i / SEGMENTS) * TAU;
       // Neighbouring spokes move together: coherent filaments, not random bars.
-      const spatial = 0.5 + 0.5 * Math.sin(3 * a + phase * 1.17 + seed * 0.011);
+      const spatial = 0.5 + 0.5 * Math.sin(lobes * a + phase * 1.17 + seed * 0.011);
       const fold = 0.5 + 0.5 * Math.sin(7 * a - phase * 0.73 + seed * 0.023);
       const travel = 0.5 + 0.5 * Math.sin(2 * a - phase * 0.42);
       const sideClear = 1 - 0.55 * Math.pow(Math.abs(Math.cos(angle)), 10);
@@ -395,20 +427,120 @@ window.createIris = function ({
       ctx.strokeStyle = tint(1.3, gestureGlow * 0.66 * reveal);
       ctx.stroke();
     }
-    // A woven second ring follows a slower countercurrent, never an unrelated equalizer.
-    ctx.globalAlpha = reveal * 0.44 * (audio.playing ? 1 : 0.35);
+    // ---- 4.4.2 Cymatics: the middle of the iris ----
+    // 1) Stroma: curved fibres grow out of the pupil like a real iris and lean with the music.
+    // 2) The figure: two counter-rotating standing waves braid into the song's own lace.
+    // 3) Beat ripples: each strong beat sends the figure outward through the fibres.
+    const pupilR = size * 0.2,
+      figR = radius * 0.64,
+      settle = cymatics.settle,
+      pulse = live ? live.beat || 0 : audio.playing && !still ? beatAt(clock, mood.pace) : 0,
+      amp = size * (0.04 + 0.065 * energy * settle + 0.03 * pulse) * (live ? 1 : 0.6 + 0.4 * mood.amplitude);
+    const figure = (theta, rot, k, flip) =>
+      figR + amp * Math.sin(k * (theta + rot) + flip) * (0.8 + 0.2 * Math.sin(2 * theta - flow * 0.3));
+    // fibres
+    const FIBRES = lowPower ? 36 : 64;
     ctx.shadowBlur = 0;
-    for (let i = 0; i < 24; i++) {
-      const a = (TAU * i) / 24 - Math.PI / 2;
-      const wave = 0.5 + 0.5 * Math.sin(a * 4 - phase * 0.55 + seed * 0.02);
-      const r = radius - size * (0.064 + 0.016 * wave * mood.swell);
-      const shift = 0.046 + wave * 0.037 * (live ? 1 + live.mid * 0.7 : mood.amplitude);
+    ctx.lineWidth = Math.max(0.7, size * 0.0062);
+    for (let i = 0; i < FIBRES; i++) {
+      const a0 = (TAU * i) / FIBRES + seed * 0.017;
+      const ripple = 0.5 + 0.5 * Math.sin(lobes * a0 - flow * 1.3);
+      const sound = live ? (i % 3 === 0 ? live.bass : i % 3 === 1 ? live.mid : live.high) : ripple * energy;
+      const reach = limit(0.35 + 0.4 * ripple * settle + 0.35 * sound + 0.25 * pulse) * figureIn;
+      const r0 = pupilR * (1.02 + 0.06 * Math.sin(i * 2.7)),
+        r1 = r0 + (figR * 1.08 - r0) * (0.45 + 0.55 * reach);
+      const bend = swirl * (0.16 + 0.3 * energy * settle) * Math.sin(flow * 0.62 + a0 * 2 + (i % 5));
+      const am = a0 + bend * 0.55,
+        a1 = a0 + bend,
+        rm = (r0 + r1) * 0.5;
       ctx.beginPath();
-      ctx.arc(gx, gy, r, a - shift, a + shift);
-      ctx.lineWidth = Math.max(0.75, size * 0.009);
-      ctx.strokeStyle = accentTint
-        ? accentTint(0.98, 0.32 + 0.24 * wave)
-        : tint(0.98, 0.32 + 0.24 * wave);
+      ctx.moveTo(gx + Math.cos(a0) * r0, gy + Math.sin(a0) * r0);
+      ctx.quadraticCurveTo(gx + Math.cos(am) * rm * 1.04, gy + Math.sin(am) * rm * 1.04, gx + Math.cos(a1) * r1, gy + Math.sin(a1) * r1);
+      const accent = i % 5 === 0 && accentTint;
+      ctx.strokeStyle = (accent ? accentTint : tint)(1.05, reveal * (0.1 + 0.28 * reach) * (0.55 + 0.45 * settle));
+      ctx.stroke();
+    }
+    // the figure
+    const STEPS = lowPower ? 96 : 192,
+      rotA = flow * 0.21 * swirl,
+      rotB = -flow * 0.16 * swirl + Math.PI / lobes;
+    const traceFigure = (rot, k, flip) => {
+      ctx.beginPath();
+      for (let n = 0; n <= STEPS; n++) {
+        const th = (TAU * n) / STEPS;
+        const r = figure(th, rot, k, flip) * (0.6 + 0.4 * figureIn);
+        const x = gx + Math.cos(th) * r,
+          y = gy + Math.sin(th) * r;
+        if (n) ctx.lineTo(x, y);
+        else ctx.moveTo(x, y);
+      }
+      ctx.closePath();
+    };
+    const figAlpha = reveal * figureIn * (0.3 + 0.5 * settle) * (0.75 + 0.35 * pulse);
+    const strands = [
+      [rotA, lobes, 0, tint, 1],
+      [rotB, lobes, Math.PI, accentTint || tint, 0.85],
+      [flow * 0.09, lobes2, flow * 0.4, tint, 0.38]
+    ];
+    for (const [rot, k, flip, paint, weight] of strands) {
+      traceFigure(rot, k, flip);
+      if (!lowPower) {
+        ctx.lineWidth = size * 0.03;
+        ctx.strokeStyle = paint(1, figAlpha * weight * 0.13);
+        ctx.stroke();
+      }
+      ctx.lineWidth = Math.max(0.8, size * (0.0075 + 0.004 * pulse));
+      ctx.strokeStyle = paint(1.22, figAlpha * weight);
+      ctx.stroke();
+    }
+    // nodes: where the two waves cross, the lace knots glow (k lobes give 2k crossings)
+    if (!lowPower || settle > 0.6) {
+      for (let n = 0; n < lobes * 2; n++) {
+        const th = (n * Math.PI) / lobes - (rotA + rotB) / 2 + Math.PI / (2 * lobes);
+        const r = figure(th, rotA, lobes, 0) * (0.6 + 0.4 * figureIn);
+        const glow = (0.5 + 0.5 * Math.sin(flow * 1.6 + n * 1.9)) * (0.4 + 0.6 * energy * settle) + pulse * 0.5;
+        ctx.beginPath();
+        ctx.arc(gx + Math.cos(th) * r, gy + Math.sin(th) * r, size * (0.006 + 0.008 * glow), 0, TAU);
+        ctx.fillStyle = (n % 2 && accentTint ? accentTint : tint)(1.4, reveal * figureIn * (0.18 + 0.5 * glow));
+        ctx.fill();
+      }
+    }
+    // beat ripples (synthetic beat when there is no live capture; live beats when there is)
+    if (!still && audio.playing) {
+      const beatIndex = live
+        ? (live.beat || 0) > 0.6 && t - (cymatics.lastRipple || 0) > 280
+          ? (cymatics.liveBeats = (cymatics.liveBeats || 0) + 1)
+          : cymatics.liveBeats || 0
+        : beatCount(clock, mood.pace);
+      if (beatIndex !== cymatics.beatIndex) {
+        const strong = live ? true : beatIndex % 2 === 0;
+        cymatics.beatIndex = beatIndex;
+        if (strong && cymatics.ripples.length < (lowPower ? 2 : 4)) {
+          cymatics.ripples.push(t);
+          cymatics.lastRipple = t;
+        }
+      }
+    }
+    for (let n = cymatics.ripples.length - 1; n >= 0; n--) {
+      const age = (t - cymatics.ripples[n]) / 1500;
+      if (age >= 1 || still) {
+        cymatics.ripples.splice(n, 1);
+        continue;
+      }
+      const grow = 1 - Math.pow(1 - age, 2.2);
+      const base = pupilR + (radius * 1.02 - pupilR) * grow;
+      ctx.beginPath();
+      for (let m = 0; m <= STEPS / 2; m++) {
+        const th = (TAU * m) / (STEPS / 2);
+        const r = base * (1 + 0.05 * (1 - age) * Math.sin(lobes * (th + rotA)));
+        const x = gx + Math.cos(th) * r,
+          y = gy + Math.sin(th) * r;
+        if (m) ctx.lineTo(x, y);
+        else ctx.moveTo(x, y);
+      }
+      ctx.closePath();
+      ctx.lineWidth = Math.max(0.7, size * 0.006 * (1 - age * 0.6));
+      ctx.strokeStyle = tint(1.3, reveal * 0.34 * Math.pow(1 - age, 1.6));
       ctx.stroke();
     }
     // Treble flickers tiny highlights through the iris only when actual audio is flowing.

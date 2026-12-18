@@ -26,7 +26,9 @@
    controller nothing here behaves any differently.
    4.5: Mirror became Hangout (eyes-hangout.js). The same slot and controller, plus: a per-node squash
    (n.sq: wider and shorter when > 0, taller and thinner when < 0) applied to the Eye's canvas, and an optional
-   ctrl.back() so Back can say goodbye before leaving the Meeting Space. */
+   ctrl.back() so Back can say goodbye before leaving the Meeting Space.
+   4.5.1: an optional ctrl.pairLayout(themKey, bounds, W, H) replaces the side-by-side layout (Hangout's
+   head-to-head view), and clip-paths a controller sets on nodes are cleared when it detaches. */
 'use strict';
 (function (root) {
   const TAU = Math.PI * 2;
@@ -1045,9 +1047,11 @@
     if (!el || document.visibilityState !== 'visible') return;
     const t = ms / 1000;
     const busy = !!tween || fx.length > 0 || !!dragOrb || resK > 0.01 || [...nodes.values()].some((n) => n.forming) || !!(ctrl && ctrl.busy && ctrl.busy());
+    // 4.7: a Hangout controller may say nothing at all is moving (a quiet moment): then ~20 fps is plenty
     let calm = false; if (!busy && ctrl && ctrl.quiet) { try { calm = !!ctrl.quiet(); } catch (e) {} }
     const step = calm ? 1 / 20 : motion === 'gentle' || !busy ? 1 / 30 : 1 / 60;
-    // 4.5.1 (ported to iPhone in 3.0.0 RC): draw on every n-th display refresh, evenly spaced on 60/90/120 Hz screens
+    // 4.5.1: learn the display's real refresh interval and draw on every n-th refresh, so frames stay evenly
+    // spaced on 60 / 90 / 120 Hz and adaptive-refresh screens
     const gap = t - lastTs; lastTs = t;
     if (gap > 0.004 && gap < 0.045) vsync += (Math.min(gap, 0.034) - vsync) * 0.08;
     const every = Math.max(1, Math.round(step / vsync)) * vsync;
@@ -1349,17 +1353,16 @@
     // 4.4: for interactions that happen inside the Meeting Space (Hangout, formerly Mirror)
     attach(c) { if (!el || mode !== 'meet' || !c) return false; if (ctrl && ctrl !== c) detach('replaced'); ctrl = c; hideGuide(); relayout(); renderPanel(); kick(); return true; },
     detach(c) { if (c && ctrl !== c) return; if (!ctrl) return; ctrl = null; nodes.forEach((n) => { n.mx = n.my = n.rot = n.sq = 0; n.ms = 1; n.el.style.clipPath = ''; }); if (el) { relayout(); renderPanel(); resetControllers(); kick(); } },
-    bounds: () => (el ? bounds() : null),            // 4.5.1: Hangout's own layout
-    scale: (n) => (n && n.base ? (n.size / n.base) * (n.ms || 1) : 1),
     focus: () => (el && mode === 'meet' ? focusKey : null),
     node: (key) => nodes.get(key) || null,
     panelRefresh: () => { if (el) renderPanel(); },
     say: (text, hold) => say(text, hold),
     lookAt: (n, x, y, hold) => lookAt(n, x, y, hold),
     pos: (n) => ({ x: cx(n), y: cy(n) }),
+    bounds: () => (el ? bounds() : null),            // 4.5.1: Hangout's own layout (the doorway at the top edge)
+    scale: (n) => (n && n.base ? (n.size / n.base) * (n.ms || 1) : 1),
     motion: () => motion,
     keyOf: (f) => (f && f.companion && f.parent === 'native' ? 'native' : f && f.companion ? f.parent : f && f.code),
     _debug: { nodes, fx: () => fx, mode: () => mode, motion: () => motion, interactions: INTERACTIONS }
   };
 })(window);
-

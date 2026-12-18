@@ -689,7 +689,7 @@
   }
   function showRoamCode(box, found) {
     const target = EyesRoam.parseTarget(found.text);
-    const yard = EyesRoam.parseYard && EyesRoam.parseYard(found.text);          // 5.5 / iPhone 3.2: a Shared Backyard invitation
+    const yard = EyesRoam.parseYard && EyesRoam.parseYard(found.text);          // 5.5: a Shared Backyard invitation
     V.result = { info: { kind: 'eyes-roam' }, text: found.text };
     box.replaceChildren();
     box.dataset.kind = 'text';

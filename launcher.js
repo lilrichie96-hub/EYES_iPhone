@@ -36,7 +36,7 @@
     const el = document.getElementById('eyeStats');
     if (!el) return;
     el.textContent = eyeStats
-      ? `${eyeStats.fps.toFixed(0)} frames a second · resting ${Math.round(eyeStats.calm * 100)}% of the time · ${eyeStats.ms.toFixed(1)} ms per frame`
+      ? `${eyeStats.fps.toFixed(0)} frames a second · resting ${Math.round(eyeStats.calm * 100)}% of the time · ${eyeStats.ms.toFixed(1)} ms per frame · screen ${Math.round(1000 / pace.vs)} Hz${pace.level ? ` · lighter drawing (step ${pace.level}) because frames were running slow` : ''}`
       : 'Spend a few seconds on the home screen, then check back.';
     const m = personality.diagnostics().mood,
       words = [];
@@ -54,7 +54,7 @@
   // Safari may cancel a pointer when an overlay is hidden; never retain that touch.
   const isWebAbilityTouch = e => window.EYES_IOS_ABILITIES && (
     !!window.EyesAbility?.owner?.() ||
-    !!e.target?.closest?.('#abilitySatellite,#abilityWheel,#arcade,#pocket,#vision,#weather,#wxPlace,#eyesDock,#eyesPlaytime,#eyesPlay,#eyesContact'));
+    !!e.target?.closest?.('#abilitySatellite,#eyesIris,#eyesSolo,#eyesGba,.eo-layer,#eyesSat,#abilityWheel,#arcade,#pocket,#vision,#weather,#wxPlace,#eyesDock,#eyesPlaytime,#eyesPlay,#eyesContact'));
   const clearHomePointer = () => { pointerActive = false; };
   addEventListener('pointerdown', e => { pointerActive = !isWebAbilityTouch(e); }, true);
   addEventListener('pointerup', clearHomePointer, true);
@@ -74,6 +74,14 @@
     raf = 0,
     lastFrame = -1000,
     frames = 0;
+  // 4.5.1 · Smoothness. Frames are timed by the display's own beat (the requestAnimationFrame timestamp), and a
+  // frame rate is turned into "every n-th refresh" of whatever the screen is actually running at (60, 90, 120 Hz
+  // or an adaptive rate that changes), so frames come evenly instead of in uneven pairs. If drawing the Eye keeps
+  // costing more than the phone's frame budget (after an OS update, say), the drawing gets lighter for the rest of
+  // the session: first fewer pixels and no soft shadows, then fewer pixels again. Nothing is stored.
+  const pace = { vs: 1000 / 60, lastTs: 0, level: 0, ema: null, over: 0 };
+  const DPR_CAP = [1.75, 1.4, 1.1];
+  window.EyesPace = () => ({ hz: Math.round(1000 / pace.vs), level: pace.level, ms: pace.ema == null ? null : Math.round(pace.ema * 10) / 10 });   // read-only, for diagnostics
   let w = 0,
     h = 0,
     dpr = 1,
@@ -88,6 +96,23 @@
     mediaHold = 0;
   // Paused music keeps its controls in the eye for a while, so play is one tap away.
   const PAUSE_LINGER_MS = 180000;
+  // 4.4.2: the music controls only come up for music that is really playing.
+  //  · A new play has to hold for PLAY_SETTLE_MS before the Eye switches to music (buffering blips, a
+  //    video peeking, a voice note or an app grabbing the session for a moment no longer pull it up).
+  //  · Paused controls only linger after something actually played for a while.
+  //  · Put-away controls only come back on their own for a real resume, not a stutter (audio-focus
+  //    hiccups, Bluetooth reconnects), and tapping the Eye, Home or Back only bring back music that is
+  //    playing or was paused recently. Older paused sessions leave the Eye alone.
+  const PLAY_SETTLE_MS = 2500,
+    LINGER_MIN_PLAY_MS = 12000,
+    RESUME_UNHIDE_GAP_MS = 8000,
+    USER_PRESS_MS = 4000;
+  let mediaPlaySince = 0,
+    mediaPausedAt = 0,
+    mediaUserAt = 0,
+    mediaSettle = 0,
+    mediaStale = 0;
+  const pausedLongAgo = (m) => !m?.playing && Date.now() - mediaPausedAt > PAUSE_LINGER_MS;
   const captureNoticeSeen = new Set();
   function read(key, fallback) {
     try {
@@ -103,6 +128,10 @@
   }
   const core = new Presence(present);
   let living = null;   // 4.8 The Living Eye (eyes-living.js), created once personality and play exist
+  // 4.4.8: the charging heartbeat that lives inside the iris (eyes-heartbeat.js). Absent, nothing changes.
+  const heartbeat = window.createEyesHeartbeat ? createEyesHeartbeat() : null;
+  // 4.7.2: the Volume Iris (eyes-volume-iris.js). Created at the end, once everything it checks exists.
+  let volumeIris = null;
   const eyeDive = createEyeDive();
   const appManager = createHavenAppManager({
     $,
@@ -135,10 +164,22 @@
     y: innerHeight * 0.49,
     size: Math.min(innerWidth * 0.235, 101, innerHeight * 0.125)
   });
-  // The exact Android 4.4.9 clock, remarks and satellite beacon share this living Eye.
-  window.EyesPolishHost={core,tips,now,eyeCentre,panel:()=>panel,
-    react:name=>{const ok=core.react(name,now());draw(now());schedule();return ok},
-    motion:()=>!!core.motion,visible:()=>visibility};
+  // 4.4.9 polish (eyes-polish.js): the drawer that pours from the pupil, the clock face, remarks.
+  window.EyesPolishHost = {
+    core,
+    tips,
+    now,
+    eyeCentre,
+    panel: () => panel,
+    react: (name) => {
+      const ok = core.react(name, now());
+      draw(now());
+      schedule();
+      return ok;
+    },
+    motion: () => !!core.motion,
+    visible: () => visibility
+  };
   // Personality: temperament, idle habits, greetings, touch and sleep (personality.js).
   const personality = createPersonality({
     core,
@@ -260,7 +301,7 @@
   function resize() {
     w = innerWidth;
     h = innerHeight;
-    dpr = Math.min(devicePixelRatio || 1, 1.75);
+    dpr = Math.min(devicePixelRatio || 1, DPR_CAP[pace.level]);
     canvas.width = Math.round(w * dpr);
     canvas.height = Math.round(h * dpr);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -302,18 +343,31 @@
     }
     if (!raf && visibility && core.motion && eyeCanAnimate()) raf = requestAnimationFrame(loop);
   }
-  function loop() {
+  function loop(ts) {
     raf = 0;
     if (!visibility || !core.motion || !eyeCanAnimate()) return;
+    // the display's real refresh interval, learned from back-to-back callbacks (adaptive refresh moves it)
+    const tsNow = typeof ts === 'number' ? ts : performance.now(), gap = tsNow - pace.lastTs;
+    if (pace.lastTs && gap > 4 && gap < 45 && !wake) pace.vs += (Math.min(gap, 34) - pace.vs) * 0.08;
+    pace.lastTs = tsNow;
     eyeDive.check(now(), visibility);
-    const t = now(),
+    const t = Math.min(now(), tsNow - start),
       grooving =
         core.mode === 'music' &&
         core.state.media?.playing &&
         !core.state.saver &&
         core.state.battery > 20,
       profileFps = HavenPresence.profile(core.state).fps,
-      abilityFps = window.EyesAbility ? EyesAbility.fps(t, {lowPower:core.state.saver || core.state.battery <= 20}) : 0,
+      // 4.4.3: abilities ask for frames only while they move (wheel unfolding, Vision's transformation)
+      abilityFps = window.EyesAbility
+        ? EyesAbility.fps(t, { lowPower: core.state.saver || core.state.battery <= 20 })
+        : 0,
+      // 4.4.8: frames only while a heartbeat is actually travelling through the iris; 0 between beats
+      beatFps = heartbeat
+        ? heartbeat.fps(t, { lowPower: core.state.saver || core.state.battery <= 20, asleep: core.asleep })
+        : 0,
+      // 4.7.2: frames only while the Volume Iris is showing; 0 otherwise
+      volFps = volumeIris ? volumeIris.fps(t, core.state.saver || core.state.battery <= 20 || pace.level > 0) : 0,
       calm =
         !pointerActive &&
         !iris.flinging() &&
@@ -322,11 +376,18 @@
         !core.busy(t) &&
         !(window.HavenLife && HavenLife.busy(t)) &&
         !(window.EyesVisits && EyesVisits.active(t)) &&
-        !(play && play.busy()) && !abilityFps,
+        !(play && play.busy()) &&
+        !abilityFps &&
+        !beatFps &&
+        !volFps,
       fps = eyeDive.active(t)
         ? 60
         : abilityFps
           ? abilityFps
+          : volFps
+          ? Math.max(volFps, beatFps)
+          : beatFps
+          ? beatFps
           : grooving
           ? 45
           : calm
@@ -337,17 +398,21 @@
                 ? profileFps
                 : 45;
     // Asleep, even his dreams stay gentle on the battery.
-    const rate = core.asleep ? Math.min(fps, 15) : fps;
-    if (t - lastFrame >= 1000 / rate - 1) {
+    const rate = core.asleep && !volFps ? Math.min(fps, 15) : fps;
+    // every n-th refresh, so the spacing is even at any refresh rate
+    const n = Math.max(1, Math.round(1000 / rate / pace.vs)), every = n * pace.vs;
+    if (t - lastFrame >= every - pace.vs * 0.5) {
       lastFrame = t;
       const started = performance.now();
       draw(t);
-      drawMs += performance.now() - started;
+      const cost = performance.now() - started;
+      drawMs += cost;
       frames++;
       if (calm) calmFrames++;
+      else govern(cost, every);
     }
     // At low frame rates, sleep until the next frame instead of waking on every display refresh.
-    const wait = lastFrame + 1000 / rate - now();
+    const wait = lastFrame + every - now();
     if (wait > 20) {
       raf = -1;
       wake = setTimeout(() => {
@@ -356,6 +421,14 @@
         schedule();
       }, wait - 10);
     } else schedule();
+  }
+  // 4.5.1: if moving frames keep costing more than ~70 % of their slot for about 3 s, draw lighter (one step at a time)
+  function govern(cost, every) {
+    if (pace.level >= 2) return;
+    pace.ema = pace.ema == null ? cost : pace.ema + (cost - pace.ema) * 0.08;
+    const budget = Math.max(7, Math.min(every, 1000 / 45) * 0.7), t = performance.now();
+    if (pace.ema > budget) { if (!pace.over) pace.over = t; else if (t - pace.over > 3000) { pace.level++; pace.over = 0; pace.ema = null; resize(); } }
+    else pace.over = 0;
   }
   // Anything that calls schedule() wakes a sleeping loop at once, so reactions start without delay.
   function stopLoop() {
@@ -368,6 +441,7 @@
   function draw(t) {
     model = core.sample(t);
     if (!ctx || !w) return;
+    // 4.4.3: an ability (Vision) that owns the iris shapes the Eye here. Idle, this is null and nothing changes.
     const ab = window.EyesAbility ? EyesAbility.pose(t) : null;
     // The body grooves: a bob on the beat and a sway every two beats, shaped by Music energy.
     const groove = model.music > 0.001 ? iris.groove(t) : null;
@@ -409,25 +483,45 @@
           !core.asleep &&
           !core.activeReaction(t) &&
           !eyeDive.active(t) &&
-          !panel && !ab
+          !panel &&
+          !ab
       );
     if (ab) {
-      const p0=model.pose,n=ab.neutral;
-      p0.tilt=mix(p0.tilt,0,n);p0.sx=mix(p0.sx,1,n);p0.sy=mix(p0.sy,1,n);
-      p0.x=mix(p0.x,0,n);p0.y=mix(p0.y,0,n);p0.focus=mix(p0.focus,1,n);
-      model.gaze={x:mix(model.gaze.x,ab.gaze.x,ab.look),y:mix(model.gaze.y,ab.gaze.y,ab.look)};
-      model.lift=mix(model.lift||0,0,n);
-      if(ab.bodySx)p0.sx*=ab.bodySx;if(ab.bodySy)p0.sy*=ab.bodySy;if(ab.glow)p0.glow*=ab.glow;
-      if(ab.dx)p0.x+=ab.dx;if(ab.dy)p0.y+=ab.dy;if(ab.tilt)p0.tilt+=ab.tilt;
+      const p0 = model.pose, n = ab.neutral;
+      p0.tilt = mix(p0.tilt, 0, n);
+      p0.sx = mix(p0.sx, 1, n);
+      p0.sy = mix(p0.sy, 1, n);
+      p0.x = mix(p0.x, 0, n);
+      p0.y = mix(p0.y, 0, n);
+      p0.focus = mix(p0.focus, 1, n);
+      model.gaze = { x: mix(model.gaze.x, ab.gaze.x, ab.look), y: mix(model.gaze.y, ab.gaze.y, ab.look) };
+      model.lift = mix(model.lift || 0, 0, n);
+      // 4.4.4: an ability may also flinch or brighten the body (Arcade). Absent, nothing changes.
+      if (ab.bodySx) p0.sx *= ab.bodySx;
+      if (ab.bodySy) p0.sy *= ab.bodySy;
+      if (ab.glow) p0.glow *= ab.glow;
+      // 4.6.6: Play moves the whole creature (a lean, a hop, hiding at an edge). Absent, nothing changes.
+      if (ab.dx) p0.x += ab.dx;
+      if (ab.dy) p0.y += ab.dy;
+      if (ab.tilt) p0.tilt += ab.tilt;
     }
     const diveHome = { x: w * 0.5, y: h * 0.49 },
       diveSize = Math.min(w * 0.235, 101, h * 0.125),
       dived = eyeDive.apply(model.pose, t, diveHome, diveSize);
     model.dive = eyeDive.phase;
+    // 4.7.2: the Volume Iris shapes the body a hair (alert at high volume, settling toward silence).
+    // Neutral once it has dissolved; it never touches music, ability or reaction state.
+    const vol = volumeIris && !ab ? volumeIris.shape(t) : null;
+    if (vol) {
+      model.pose.sx *= vol.sx;
+      model.pose.sy *= vol.sy;
+      model.pose.y += vol.dy;
+    }
+    model.volumeIris = vol ? { a: vol.a, level: vol.level, muted: vol.muted } : null;
     const v = model,
       p = v.pose,
       breathing = v.breathe,
-      m = ease(v.music) * (ab ? 1-ab.hush : 1),
+      m = ease(v.music) * (ab ? 1 - ab.hush : 1),
       cx = w * 0.5 + v.gaze.x * 3 + p.x,
       cy = h * 0.49 + v.gaze.y * 2 - v.lift * 7 + p.y;
     const focusAmount = iris.focusAmount(t);
@@ -443,17 +537,21 @@
     model.musicMood = iris.moodShape();
     model.eyeSkin = skins.value;
     const size =
-        Math.min(w * 0.235, 101, h * 0.125) *
-        (1 + focusAmount * 0.115) *
-        (1 + (liveAudio?.bass || 0) * 0.06) * (ab && ab.scale ? ab.scale : 1),
-      rx = mix(size, size * 1.18, m) * (1 + breathing * 0.014 + v.lift * 0.025),
-      ry = mix(size * 1.055, size * 1.015, m) * (1 + breathing * 0.021 + v.lift * 0.035);
+        mix(
+          Math.min(w * 0.235, 101, h * 0.125) *
+            (1 + focusAmount * 0.115) *
+            (1 + (liveAudio?.bass || 0) * 0.06),
+          ab ? ab.size : 0,
+          ab ? ab.grow : 0
+        ) * (ab && ab.scale ? ab.scale : 1),
+      rx = mix(size, size * 1.18, m) * (1 + breathing * 0.014 + v.lift * 0.025) * (ab && ab.rxK ? ab.rxK : 1),
+      ry = mix(size * 1.055, size * 1.015, m) * (1 + breathing * 0.021 + v.lift * 0.035) * (ab && ab.ryK ? ab.ryK : 1);
     ctx.clearRect(0, 0, w, h);
     const tintNow = (intensity, alpha) => color(v, intensity, alpha),
       material = skins.palette(),
       DNA = window.HavenDNA,
       ownColours = skins.value === 'original',
-      lowPower = core.state.saver || core.state.battery <= 20;
+      lowPower = core.state.saver || core.state.battery <= 20 || pace.level > 0;
     // Lids open fully while music controls live inside the eye.
     const vibe = groove
       ? (() => {
@@ -475,7 +573,22 @@
         lower: Math.max(mix(v.eye?.lower || 0, vibe[1], m), mblink * 0.92)
       },
       pupilScale = mix(v.eye?.pupil || 1, 1, m) * (DNA ? DNA.looks().pupil : 1);
-    if(ab){lids.upper*=1-ab.open;lids.lower*=1-ab.open;if(ab.lid)lids.upper=Math.max(lids.upper,ab.lid)}
+    // 4.4.8: the heartbeat tightens the pupil and swells the iris a hair on each beat. It steps aside for
+    // music, abilities and alerts, which own the iris while they're up.
+    const beatOn = !!heartbeat && core.motion && !ab && m < 0.5 && core.mode !== 'alert',
+      beatBody = beatOn ? heartbeat.shape(t, { gentle: core.gentle }) : { pupil: 1, iris: 1 },
+      eyePupil = (ab ? mix(pupilScale, ab.pupil, ab.k) : pupilScale) * beatBody.pupil * (ab && ab.pupilK ? ab.pupilK : 1);
+    if (vol) {
+      // awake enough to show you, even from a nap; wider at high volume, relaxed toward silence
+      if (core.asleep) lids.upper = mix(lids.upper, Math.min(lids.upper, 0.48), vol.peek);
+      lids.upper = Math.max(lids.upper * (1 - vol.lidOpen), vol.lidRest);
+      lids.lower *= 1 - vol.lidOpen * 0.5;
+    }
+    if (ab) {
+      lids.upper *= 1 - ab.open;
+      lids.lower *= 1 - ab.open;
+      if (ab.lid) lids.upper = Math.max(lids.upper, ab.lid);   // 4.4.4: a disappointed droop
+    }
     model.lids = lids;
     const volumeShading = iris.shading(t);
     // One renderer for every eye (eye-render.js): the home screen adds its music and skin layers.
@@ -483,18 +596,28 @@
     // painted and Slingshot draws the quiet empty socket itself. ab.reveal lets an ability form or dissolve him.
     const drawn = ab && ab.vacant ? { gx: 0, gy: 0, irisRadius: 0, irisOpacity: 0, pupilR: 0, light: 0, size, rx, ry } : HavenRender.paintEye(ctx, {
       cx, cy, size, rx, ry, pose: p, gaze: v.gaze, lids, t, music: m, reveal: ab && ab.reveal ? ab.reveal : undefined,
-      pupilScale: (ab ? mix(pupilScale,ab.pupil,ab.k) : pupilScale) * (ab && ab.pupilK ? ab.pupilK : 1),
-      pupilAlpha: ab ? 1-ab.lens : 1,
-      light: v.light, breathing, sleepDim: v.eye?.sleep || 0, energy: v.energy,
+      pupilScale: eyePupil * (vol ? vol.pupil : 1),
+      pupilAlpha: ab ? 1 - ab.lens : 1,
+      light: v.light * (vol ? vol.light : 1), breathing, sleepDim: v.eye?.sleep || 0, energy: v.energy,
       color: tintNow, material, own: ownColours, motion: core.motion, lowPower,
-      haloBoost: (groove?.beat || 0) * 0.6 + (groove?.drop || 0),
-      irisLightK: volumeShading === null ? 1 : mix(1, 0.44 + 0.56 * volumeShading.level, volumeShading.amount),
-      irisScaleK: (volumeShading === null ? 1 : mix(1, 0.82 + volumeShading.level * 0.32, volumeShading.amount)) *
-        (ab ? mix(1,ab.iris/(0.62*(DNA?DNA.looks().iris:1)),ab.k) : 1),
+      haloBoost: (groove?.beat || 0) * 0.6 + (groove?.drop || 0) + (vol ? vol.halo : 0),
+      irisLightK: (volumeShading === null ? 1 : mix(1, 0.44 + 0.56 * volumeShading.level, volumeShading.amount)) * (vol ? vol.irisLight : 1),
+      irisScaleK:
+        (volumeShading === null ? 1 : mix(1, 0.82 + volumeShading.level * 0.32, volumeShading.amount)) *
+        (vol ? vol.irisScale : 1) *
+        (ab ? mix(1, ab.iris / (0.62 * (DNA ? DNA.looks().iris : 1)), ab.k) : 1) *
+        beatBody.iris,
       hooks: {
         paintBody: (c, o) => skins.paintBody(c, { ...o, motion: core.motion, lowPower }),
         paintSkinIris: (c, o) => skins.paintIris(c, { ...o, motion: core.motion, gaze: v.gaze, pose: p, music: m, lowPower }),
-        paintMaterial: (c, o) => (paintLivingMaterial(c, { ...o, v, music: m, lowPower }), living && living.paintIris(c, { ...o, music: m, lowPower, tint: (intensity, alpha) => color(v, intensity, alpha) })),
+        paintMaterial: (c, o) => {
+          (paintLivingMaterial(c, { ...o, v, music: m, lowPower }), living && living.paintIris(c, { ...o, music: m, lowPower, tint: (intensity, alpha) => color(v, intensity, alpha) }));
+          if (beatOn)
+            heartbeat.paint(c, {
+              ...o, pupilR: o.size * 0.17 * eyePupil, lowPower, alpha: 1 - m * 2,
+              tint: (intensity, alpha) => color(v, intensity, alpha)
+            });
+        },
         // Music filaments are painted inside the existing clipped iris, not layered above it.
         paintMusic: (c, o) => {
           model.musicVisualizer = iris.paintMusic(c, {
@@ -521,7 +644,7 @@
             px = gx + slide;
           const split = size * 0.064 * m,
             barW = mix(size * 0.12, size * 0.052, m),
-            barH = mix(size * 0.04, size * 0.245, m) * (1 + beatPop) * mix(0.35, 1, play);
+            barH = mix(size * 0.04, size * 0.245, m) * (1 + beatPop) * mix(0.35, 1, play) * (vol ? vol.bars : 1);
           ctx.globalAlpha = m * play * (1 - 0.5 * Math.abs(groove ? groove.skip : 0));
           capsule(px - split - barW / 2, gy - barH / 2, barW, barH);
           ctx.fill();
@@ -582,14 +705,22 @@
     });
     const { gx, gy, irisOpacity } = drawn;
     eyeDive.paint(ctx, t, diveHome, diveSize, (intensity, alpha) => color(v, intensity, alpha));
-    if (groove)
+    if (groove && !(ab && ab.k > 0.5))
       iris.paintRings(ctx, {
         t,
         cx,
         cy,
         size: size * mix(1, 1.12, m),
         tint: (intensity, alpha) => color(v, intensity, alpha),
-        lowPower: core.state.saver || core.state.battery <= 20
+        lowPower: core.state.saver || core.state.battery <= 20 || pace.level > 0
+      });
+    // 4.7.2: the Volume Iris ring and number, around the body, above the music rings
+    if (vol)
+      model.volumeIris.visual = volumeIris.paint(ctx, {
+        t, cx, cy, size, music: m, focus: focusAmount,
+        tint: (intensity, alpha) => color(v, intensity, alpha),
+        accent: (intensity, alpha) => color(v, intensity, alpha, true),
+        lowPower: core.state.saver || core.state.battery <= 20 || pace.level > 0
       });
     const signal =
       core.activeReaction(t) && core.reaction?.name?.startsWith('link-') ? core.reaction : null;
@@ -664,13 +795,18 @@
       music: m,
       diving: dived.diving
     });
-    iris.paint(ctx, (intensity, alpha) => color(v, intensity, alpha));
+    if (!(ab && ab.k > 0.5)) iris.paint(ctx, (intensity, alpha) => color(v, intensity, alpha));
     syncIrisMode(screen(-size * 0.9, size * 0.9));
-    if(window.EyesAbility)EyesAbility.frame(ctx,{
-      t,cx,cy,size,rx:rx*p.sx,ry:ry*p.sy,pose:p,screen,drawn,w,h,
-      insets:safeAreaProbe(),lids,
-      tint:(intensity,alpha)=>color(v,intensity,alpha),motion:core.motion,lowPower
-    });
+    // 4.4.3: the Ability Satellite and wheel are painted into the Eye, and an active ability paints its parts
+    if (window.EyesAbility)
+      EyesAbility.frame(ctx, {
+        t, cx, cy, size, rx: rx * p.sx, ry: ry * p.sy, pose: p, screen, drawn, w, h,
+        insets: abilityInsets(),
+        lids,                                   // 4.4.6: weather moments fade out while he blinks
+        tint: (intensity, alpha) => color(v, intensity, alpha),
+        motion: core.motion,
+        lowPower
+      });
     if (v.music > 0.001 || !$('music').hidden) {
       const positions = [
         screen(gx - size * 0.66 * ease(m), gy),
@@ -965,18 +1101,24 @@
     }
   }
   function showNotice(item, ms) {
+    // 6.8.4: an update to the notification already on screen changes its words, without unfolding the card again
+    const card = $('notice'),
+      same = !card.hidden && card.classList.contains('shown') && !!item.key && noticeItem?.key === item.key;
+    clearTimeout(hideNotice.timer);            // an earlier card's goodbye must not take this one with it
     $('home').dataset.notice = 'shown';
     noticeItem = item;
     $('noticeApp').textContent = item.app || '';
     $('noticeTitle').textContent = item.title || 'New notification';
     $('noticeText').textContent = item.text || '';
-    $('notice').hidden = false;
-    $('notice').classList.remove('shown');
-    void $('notice').offsetWidth;
-    $('notice').classList.add('shown');
+    if (!same) {
+      card.hidden = false;
+      card.classList.remove('shown');
+      void card.offsetWidth;
+      card.classList.add('shown');
+    }
     noticeUntil = now() + ms;
     noticeHideAt = 0;
-    setTimeout(() => {
+    if (!same) setTimeout(() => {
       if ($('notice').hidden || !noticeItem) return;
       const r = $('notice').getBoundingClientRect();
       tips.offer(
@@ -1022,8 +1164,8 @@
   }
   function updateTime() {
     const d = new Date();
-    const clockText=d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-    if(!(window.EyesPolish&&EyesPolish.clock(clockText)))$('clock').textContent=clockText;
+    const clockText = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+    if (!(window.EyesPolish && EyesPolish.clock(clockText))) $('clock').textContent = clockText;
     $('date').textContent = d.toLocaleDateString([], {
       weekday: 'short',
       month: 'short',
@@ -1051,6 +1193,16 @@
           },
           t
         );
+        if (heartbeat) {
+          heartbeat.update(
+            {
+              known: batteryKnown, charging: core.state.charging, battery: core.state.battery,
+              saver: core.state.saver, asleep: core.asleep, gentle: core.gentle
+            },
+            t
+          );
+          schedule();
+        }
         $('battery').hidden = !batteryKnown;
         $('battery').textContent = batteryKnown ? `${data.charging ? '↳ ' : ''}${data.battery}%` : '';
         $('nextAlarm').hidden = !data.alarm;
@@ -1083,19 +1235,56 @@
         // Put-away controls stay away until a new song or a fresh press of play.
         // 4.2.2: Shortcuts Mode (chosen with the iris switch) also survives a new song, so the next track
         // never pulls the music controls back over a folder or shortcut someone is reaching for.
+        const wall = Date.now(),
+          started = data.playing && !prev.playing,
+          stopped = !data.playing && prev.playing,
+          userAsked = wall - mediaUserAt < USER_PRESS_MS;
+        const playedFor = stopped ? wall - mediaPlaySince : 0;
+        // a resume after a real pause (or one pressed in EYES) counts as a fresh press of play
+        const freshPlay =
+          started && (userAsked || !mediaPausedAt || wall - mediaPausedAt > RESUME_UNHIDE_GAP_MS);
+        if (started) mediaPlaySince = wall;
+        if (stopped) mediaPausedAt = wall;
         const hidden = Boolean(
-          prev.hidden &&
-            data.available &&
-            (sameTrack || prev.shortcuts) &&
-            !(data.playing && !prev.playing)
+          prev.hidden && data.available && (sameTrack || prev.shortcuts) && !freshPlay
+        );
+        const showing = core.mode === 'music' && !$('music').hidden;
+        // a new play waits a moment before it takes over the Eye (unless it was pressed here, or the
+        // controls are already up)
+        const pending = Boolean(
+          data.playing && !hidden && !userAsked && !showing && (started || prev.pending)
         );
         const holdUntil =
           hidden || data.playing || !data.available
             ? 0
-            : prev.playing
-              ? Date.now() + PAUSE_LINGER_MS
+            : stopped
+              ? !prev.pending && (playedFor >= LINGER_MIN_PLAY_MS || userAsked)
+                ? wall + PAUSE_LINGER_MS
+                : 0
               : prev.holdUntil || 0;
-        const media = { ...data, holdUntil, hidden, shortcuts: hidden && !!prev.shortcuts };
+        const media = { ...data, holdUntil, hidden, pending, shortcuts: hidden && !!prev.shortcuts };
+        clearTimeout(mediaSettle);
+        if (pending)
+          mediaSettle = setTimeout(() => {
+            const m = core.state.media;
+            if (!m?.pending) return;
+            core.update({ media: { ...m, pending: false } }, now());
+            if (core.mode === 'music') updateTrack();
+            if (!core.motion) draw(now());
+            schedule();
+          }, Math.max(60, mediaPlaySince + PLAY_SETTLE_MS - wall));
+        // Shortcuts Mode for music that has stayed paused a long while quietly expires, so the switch
+        // and Home stop offering to bring the old controls back.
+        clearTimeout(mediaStale);
+        if (media.shortcuts && !data.playing)
+          mediaStale = setTimeout(() => {
+            const m = core.state.media;
+            if (!m?.shortcuts || m.playing) return;
+            core.update({ media: { ...m, shortcuts: false } }, now());
+            syncIrisMode();
+            if (!core.motion) draw(now());
+            schedule();
+          }, Math.max(60, mediaPausedAt + PAUSE_LINGER_MS - wall + 60));
         clearTimeout(mediaHold);
         if (holdUntil)
           mediaHold = setTimeout(
@@ -1133,6 +1322,11 @@
       }
       case 'mediaVolume':
         iris.updateVolume(data.volume, true);
+        break;
+      // 4.7.2: a hardware volume key that Android already applied (current/max STREAM_MUSIC)
+      case 'volumeKey':
+        if (volumeIris) volumeIris.receive(data);
+        else native('showSystemVolume');
         break;
       case 'havenLink':
         link.handle(data);
@@ -1185,6 +1379,9 @@
         break;
       }
       case 'attention':
+        // 6.8.4: some system notifications (a screen recorder's "System UI" one) have no title and no text: there is
+        // nothing to show in a banner. They stay in the Iris list; calls, alarms and timers are never skipped.
+        if (data.kind === 'notification' && data.item && !String(data.item.title || '').trim() && !String(data.item.text || '').trim()) break;
         core.request(
           {
             kind: data.kind,
@@ -1275,9 +1472,11 @@
     schedule();
     return true;
   }
-  function restoreMusic() {
+  function restoreMusic(explicit = false) {
     const media = core.state.media;
     if (!media?.hidden || !media.available) return false;
+    // 4.4.2: only the iris switch can bring back music that was paused long ago
+    if (!explicit && pausedLongAgo(media)) return false;
     clearTimeout(shortcutsIdle);
     core.update(
       {
@@ -1382,7 +1581,7 @@
     event.stopPropagation();
     if (personality.eyeTapSuppressed && personality.eyeTapSuppressed()) return;
     if (core.mode === 'music') showShortcuts(true);
-    else if (restoreMusic()) iris.cancel();
+    else if (restoreMusic(true)) iris.cancel();
     syncIrisMode();
   });
   addEventListener('pointerdown', () => armShortcutsIdle(), true);
@@ -1426,6 +1625,17 @@
     if (window.EYES_WEB || tips.seen('inboxEdge')) return;
     tips.offer('inboxEdge', 'Swipe down from the top edge for notifications', { x: w * 0.5, y: inboxEdge() + 6 }, 'below');
   }
+  function abilityInsets() {
+    const st = document.documentElement.style;
+    // 4.6.6: the larger of the native insets (Android) and the browser's safe area (iPhone, cutouts, landscape)
+    const env = safeAreaProbe();
+    return {
+      top: Math.max(parseFloat(st.getPropertyValue('--native-inset-top')) || 0, env.top),
+      bottom: Math.max(parseFloat(st.getPropertyValue('--native-inset-bottom')) || 0, env.bottom),
+      left: env.left,
+      right: env.right
+    };
+  }
   let safeProbe = null, safeCache = null, safeKey = '';
   function safeAreaProbe() {
     const key = innerWidth + 'x' + innerHeight;
@@ -1446,6 +1656,7 @@
   }
   function goHome() {
     if (window.EyesBackyard) EyesBackyard.close();
+    if (window.EyesAbility) EyesAbility.interrupt('home');
     eyeDive.emerge(now());
     touchStart = null;
     iris.cancel();
@@ -1516,10 +1727,12 @@
   }
   function openPanel(id) {
     if (living) living.yieldNow('panel');   // 4.8: the Living Eye lets go before the panel covers it
+    if (window.EyesAbility) EyesAbility.interrupt('panel');
     // EYES for iPhone has no apps, notifications or folders: those panels never open there
     if (window.EYES_WEB && ['drawer', 'inbox', 'organizeSheet', 'folderSheet'].includes(id)) return;
     closePanel();
     panel = id;
+    if (volumeIris) { volumeIris.reset(); volumeIris.sync(); }   // 4.7.2: Android's panel while one is open
     if (id === 'settings') showEyeStats();
     $(id).hidden = false;
     syncIrisMode();
@@ -1528,6 +1741,7 @@
     if (id === 'drawer') {
       renderApps();
       setDrawerExpanded(false);
+      if (window.EyesPolish) EyesPolish.drawerOpened();
     }
     if (id === 'inbox') {
       renderInbox();
@@ -1537,11 +1751,13 @@
     }
   }
   function closePanel() {
+    if (panel === 'drawer' && window.EyesPolish) EyesPolish.drawerClosing();
     iris.cancel();
     link.cancelGesture();
     appManager.closeAll();
     for (const id of ['settings', 'drawer', 'inbox', 'linkSheet']) $(id).hidden = true;
     panel = null;
+    if (volumeIris) volumeIris.sync();
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     draw(now());
     schedule();
@@ -1911,6 +2127,7 @@
   ])
     $(id).onclick = () => {
       native('media', command);
+      mediaUserAt = Date.now();
       iris.transport(command, now());
       core.react(command === 'toggle' ? 'transport' : command, now());
       if (!core.motion) draw(now());
@@ -1927,7 +2144,7 @@
   document.addEventListener(
     'pointerdown',
     (e) => {
-      if (panel || appManager.overlayOpen() || appManager.dragActive() || e.target.closest?.('#eyesPlay,#eyesPlaytime')) return;
+      if (panel || appManager.overlayOpen() || appManager.dragActive() || (window.EYES_IOS_ABILITIES && e.target.closest?.('#eyesPlay,#eyesPlaytime'))) return;
       const gesture = iris.begin(e);
       if (gesture && gesture !== 'reach') {
         touchStart = null;
@@ -2026,6 +2243,49 @@
       syncMotion();
     }
   });
+  // 4.7.2: Volume Iris. Android only; it steps aside (Android's own volume panel) whenever the Eye
+  // isn't the thing on screen: panels, abilities (Vision, Arcade, Play, Pocket, Weather), Eye Contact and
+  // Hangout, duels, the birth, dives, calls and alarms, open folders or the shortcut ring.
+  volumeIris = window.createVolumeIris
+    ? createVolumeIris({
+        now, native, phone, read, save, schedule,
+        draw: () => draw(now()),
+        motion: () => !!core.motion,
+        gentle: () => !!core.gentle,
+        lowPower: () => !!(core.state.saver || core.state.battery <= 20),
+        // after the presses stop, let the music controls' own slider catch up with the real level
+        onSettle: () => { if (core.state.media?.playing) native('readMediaVolume'); },
+        blocked() {
+          if (!visibility || document.hidden) return 'hidden';
+          if (window.HavenAwakening && HavenAwakening.open) return 'awakening';
+          if (homeHeld) return 'scene';
+          if (panel) return 'panel';
+          if (window.EyesAbility && EyesAbility.state() !== 'IDLE') return 'ability';
+          if (window.EyesContact && EyesContact.isOpen && EyesContact.isOpen()) return 'contact';
+          if (window.EyesHangout && EyesHangout.busy && EyesHangout.busy()) return 'hangout';
+          if (window.EyesDuel && EyesDuel.isOpen && EyesDuel.isOpen()) return 'duel';
+          if (play && play.busy()) return 'play';
+          if (eyeDive.active(now())) return 'dive';
+          if (core.mode === 'alert') return 'alert';
+          if (folderOpen() || iris.reachOpen() || iris.busy()) return 'iris';
+          if (appManager.dragActive()) return 'drag';
+          return '';
+        }
+      })
+    : null;
+  if (volumeIris && volumeIris.android() && $('volumeIrisRow')) {
+    $('volumeIrisRow').hidden = false;
+    $('volumeIrisToggle').checked = volumeIris.enabled();
+    const status = () => {
+      $('volumeIrisStatus').textContent = !volumeIris.supported()
+        ? 'Needs the matching Android update. Android\'s volume panel is used until then.'
+        : volumeIris.enabled()
+          ? 'The volume buttons flow through the Eye. Android\'s panel is used everywhere else.'
+          : "Off · Android's usual volume panel.";
+    };
+    status();
+    $('volumeIrisToggle').onchange = (e) => { volumeIris.setEnabled(e.target.checked); status(); };
+  }
   window.Haven = {
     receive,
     setMotion,
@@ -2033,17 +2293,6 @@
     // 4.4: what Distant Visits need from the home screen. quiet() is true only while nobody is busy with
     // anything: no panel, folder, ring, drag, finger down, notification card, call/alarm, music controls,
     // full-screen scene, game, eye dive, or a reaction that matters more than an idle habit.
-    abilityHost() {
-      return {core,now,schedule,toast,draw:()=>draw(now()),motion:()=>!!core.motion,
-        resetInput:()=>{if(window.EYES_IOS_ABILITIES){clearHomePointer();touchStart=null;iris.cancel();}},
-        gentle:()=>!!core.gentle,lowPower:()=>!!(core.state.saver||core.state.battery<=20),
-        look:(point)=>livingEvent('inspect',{...point,id:'ability'}),
-        blocked(){if(!visibility||document.hidden)return 'hidden';if(homeHeld)return 'scene';
-          if(panel)return 'panel';if(folderOpen()||iris.reachOpen()||iris.busy()||iris.flinging())return 'iris';
-          if(appManager.dragActive()||pointerActive)return 'touch';if(eyeDive.active(now()))return 'dive';
-          if(play&&play.busy())return 'play';if(core.mode==='alert')return 'alert';return ''}
-      };
-    },
     livingHost() {
       return {
         core, now, schedule, draw: () => draw(now()), eyeCentre,
@@ -2052,6 +2301,7 @@
           const t = now();
           if (!visibility || document.hidden) return 'hidden';
           if (homeHeld) return 'scene';
+          if (window.EyesAbility && EyesAbility.state() !== 'IDLE') return 'ability';
           if (panel) return 'panel';
           if (!$('notice').hidden) return 'notification';
           if (core.mode === 'alert') return 'alert';
@@ -2067,6 +2317,35 @@
         }
       };
     },
+    // 4.4.3: what the Ability Wheel and its abilities need from the home screen
+    abilityHost() {
+      return {
+        resetInput() { if (window.EYES_IOS_ABILITIES) { clearHomePointer(); touchStart = null; iris.cancel(); } },
+        core, now, schedule, native, toast,
+        draw: () => draw(now()),
+        motion: () => !!core.motion,
+        gentle: () => !!core.gentle,
+        lowPower: () => !!(core.state.saver || core.state.battery <= 20),
+        look: (point) => livingEvent('inspect', { ...point, id: 'ability' }),
+        // why the satellite should stay hidden right now ('' = the home screen is free)
+        blocked() {
+          // 4.6.6: no blanket iPhone block any more. Each ability says whether it can run there
+          // (Eye Contact and Play can; Vision, Arcade, Pocket and Weather still say no on iPhone).
+          if (!visibility || document.hidden) return 'hidden';
+          if (homeHeld) return 'scene';
+          if (panel) return 'panel';
+          if (folderOpen() || iris.reachOpen() || iris.busy() || iris.flinging()) return 'iris';
+          if (appManager.dragActive()) return 'drag';
+          if (eyeDive.active(now())) return 'dive';
+          if (play && play.busy()) return 'play';
+          if (core.mode === 'alert') return 'alert';
+          if ($('home').classList.contains('music-focus')) return 'focus';
+          if (volumeIris && volumeIris.active(now())) return 'volume';   // 4.7.2: the satellite rests while the ring is up
+          return '';
+        }
+      };
+    },
+    // 4.6.6: open Play from somewhere other than the satellite (The Optic's Play row): close any panel first
     playtime(reason) {
       if (!window.EyesAbility) return false;
       if (panel) closePanel();
@@ -2074,11 +2353,15 @@
     },
     holdHome(on) {
       if (on && living) living.yieldNow('scene');   // 4.8
-      if(on&&window.EyesAbility)EyesAbility.interrupt('scene');
+      if (on && window.EyesAbility) EyesAbility.interrupt('scene');
       homeHeld = !!on;
       if (!homeHeld) { draw(now()); schedule(); }
     },
     back() {
+      if (window.EyesIris && EyesIris.back()) return true;      // 7.0: the controller is on top of everything
+      if (window.EyesSatellites && EyesSatellites.isOpen()) return EyesSatellites.back();
+      if (window.EyesNear && EyesNear.isOpen()) return EyesNear.close();
+      if (window.EyesSolo && EyesSolo.isOpen()) return EyesSolo.close();
       if (window.EyesAbility && EyesAbility.back()) return true;
       if (appManager.back()) return true;
       if (iris.back()) return true;

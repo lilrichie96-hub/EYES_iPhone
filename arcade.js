@@ -60,8 +60,31 @@
       scripts: ['arcade-kit.js', 'prism-break.js'], store: 'eyes.arcade.prism.v1', bests: [['best', 'Best']],
       help: ['Drag on the left to move the paddle. Tap the right side to launch the ball.', 'Where the ball meets the paddle sets its angle: the edges send it wide.',
         'Clear crystals take one hit, quartz two, amethyst three. Dark obsidian only bounces.', 'Pickups: wide paddle, three balls, a piercing ball, a barrier that saves one fall.',
-        'Clear every crystal for the next formation. Three balls in all.'] }
+        'Clear every crystal for the next formation. Three balls in all.'] },
+    // 6.9: the handheld. Not an arcade-kit cartridge: choosing it turns the Eye into a little GBA-style console
+    // that plays your own .gba files (eyes-gba.js, loaded only when chosen; the emulator itself only on Play)
+    { id: 'gba', kind: 'handheld', title: 'GBA', blurb: 'Your own GBA games, played inside him.', action: '', scripts: ['gba/handheld-layout.js', 'eyes-gba-morph.js', 'eyes-gba.js'], store: '', bests: [], help: [], art: handheldArt }
   ];
+  // the handheld's label: a tiny console in the Eye's colour, with a little eye on its screen
+  function handheldArt(ctx, w, h, rgb) {
+    const a = (rgb || [111, 193, 202]).join(',');
+    ctx.fillStyle = '#05080a'; ctx.fillRect(0, 0, w, h);
+    const bw = w * 0.86, bh = h * 0.7, bx = (w - bw) / 2, by = (h - bh) / 2 + h * 0.03, r = bh * 0.34;
+    ctx.beginPath(); ctx.moveTo(bx + r, by); ctx.arcTo(bx + bw, by, bx + bw, by + bh, r); ctx.arcTo(bx + bw, by + bh, bx, by + bh, r); ctx.arcTo(bx, by + bh, bx, by, r); ctx.arcTo(bx, by, bx + bw, by, r); ctx.closePath();
+    ctx.fillStyle = 'rgba(' + a + ',0.26)'; ctx.fill(); ctx.strokeStyle = 'rgba(' + a + ',0.9)'; ctx.lineWidth = Math.max(1, h / 30); ctx.stroke();
+    const sw = bw * 0.44, sh = bh * 0.64, sx = (w - sw) / 2, sy = by + (bh - sh) / 2;
+    ctx.fillStyle = '#010203'; ctx.fillRect(sx, sy, sw, sh);
+    const ex = w / 2, ey = sy + sh / 2, er = sh * 0.28;
+    ctx.fillStyle = 'rgba(' + a + ',1)'; ctx.beginPath(); ctx.arc(ex, ey, er, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#010203'; ctx.beginPath(); ctx.arc(ex, ey, er * 0.45, 0, Math.PI * 2); ctx.fill();
+    const dx = bx + bw * 0.15, dy = by + bh * 0.52, d = bh * 0.11;
+    ctx.fillStyle = 'rgba(230,244,244,0.75)'; ctx.fillRect(dx - d * 1.5, dy - d * 0.5, d * 3, d); ctx.fillRect(dx - d * 0.5, dy - d * 1.5, d, d * 3);
+    ctx.fillStyle = 'rgba(' + a + ',1)';
+    ctx.beginPath(); ctx.arc(bx + bw * 0.9, by + bh * 0.42, d * 0.75, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(bx + bw * 0.81, by + bh * 0.6, d * 0.75, 0, Math.PI * 2); ctx.fill();
+  }
+  const isHandheld = (g) => !!(g && g.kind === 'handheld');
+  const tintRGB = () => { const m = /rgba?\(([^)]+)\)/.exec(A.tintKey || ''); return m ? m[1].split(',').slice(0, 3).map((v) => Math.round(Number(v))) : null; };
   const PREFS_KEY = 'eyes.arcade.prefs.v1';
   const CHANNELS = ['look', 'gx', 'gy', 'k', 'neutral', 'hush', 'open', 'grow', 'size', 'pupil', 'iris', 'lens', 'rxK', 'ryK', 'glow', 'bsx', 'bsy', 'lid', 'ap', 'screen', 'rim'];
   const factories = new Map();
@@ -373,6 +396,7 @@
   }
   function fps(t, low) {
     if (A.state === 'IDLE') return 0;
+    if (A.handheld === 'open' && A.state === 'ARCADE_ACTIVE' && t >= A.moveUntil) return low ? 1 : 2;   // hidden under the console: barely drawn
     if (A.state !== 'ARCADE_ACTIVE' || t < A.moveUntil - 400) return low ? 30 : 60;
     if (t < A.moveUntil || A.ripples.length || A.sparkles.length || A.watch.until + 500 > t || (A.lipFlash && t - A.lipFlash.at < 500) || (A.mood && t - A.moodAt < 600)) return low ? 20 : 30;
     if (A.rimPupil.until > t) return low ? 12 : 24;
@@ -714,7 +738,7 @@
   function artCanvas(entry, w, h, cls) {
     const c = el('canvas', { class: cls || 'arcade-art', 'aria-hidden': 'true' });
     c.width = w; c.height = h;
-    try { if (window.ArcadeKit) ArcadeKit.art(entry.id, c.getContext('2d'), w, h); } catch {}
+    try { if (entry.art) entry.art(c.getContext('2d'), w, h, tintRGB()); else if (window.ArcadeKit) ArcadeKit.art(entry.id, c.getContext('2d'), w, h); } catch {}
     return c;
   }
   // the screen behind a menu while no engine runs: the cartridge's label, large and dim (painted once)
@@ -729,14 +753,15 @@
     ctx.fillStyle = '#05070b'; ctx.fillRect(0, 0, cv.width, cv.height);
     if (entry && window.ArcadeKit) {
       const off = ArcadeKit.canvas(120, 96);
-      ArcadeKit.art(entry.id, off.getContext('2d'), 120, 96);
+      if (entry.art) entry.art(off.getContext('2d'), 120, 96, tintRGB()); else ArcadeKit.art(entry.id, off.getContext('2d'), 120, 96);
       ctx.globalAlpha = 0.32; ctx.drawImage(off, 0, 0, cv.width, cv.height); ctx.globalAlpha = 1;
     }
   }
   // the Eye notices which cartridge you're looking at: each Eye has a favourite, and its temperament decides
   // how much of a fuss it makes (an easily excited Eye bounces; a shy one barely glances; a grumpy one shrugs)
   function favourite() {
-    try { const d = HavenDNA.dna(); return CATALOG[(d.seed >>> 3) % CATALOG.length].id; } catch { return 'tunnelbug'; }
+    const carts = CATALOG.filter((g) => !isHandheld(g));
+    try { const d = HavenDNA.dna(); return carts[(d.seed >>> 3) % carts.length].id; } catch { return 'tunnelbug'; }
   }
   function temperament() {
     try { const T = HavenDNA.dna().T; if (T) return T; } catch {}
@@ -763,12 +788,40 @@
     A.lastPhase = '';
     A.mood = ''; A.nervous = 0; A.watch.until = 0;
   }
+  // 6.9: the handheld. The cabinet stays open underneath, at rest; the console (eyes-gba.js) opens out of it
+  function openHandheld(entry) {
+    if (A.state !== 'ARCADE_ACTIVE' || A.handheld) return;
+    A.entry = entry;
+    A.prefs.last = entry.id; savePrefs();
+    stopGame();
+    A.handheld = 'loading';
+    const gen = A.gen;
+    react('rare'); flashLip(0.9);
+    if (A.api) A.api.redraw();
+    loadScripts(entry.scripts).then(() => {
+      if (gen !== A.gen || A.state !== 'ARCADE_ACTIVE' || !window.EyesGBA) { A.handheld = null; return; }
+      const ap = A.L.ap;
+      const ok = EyesGBA.open({ host: host(), from: { x: ap.x, y: ap.y, w: ap.w, h: ap.h, r: ap.r }, tint: tintRGB(), onClose: handheldClosed });
+      A.handheld = ok ? 'open' : null;
+      if (ok) showPanel('');
+      if (A.api) A.api.redraw();
+    }).catch(() => { A.handheld = null; if (gen === A.gen && owned()) note("The handheld didn't wake up.", 2600); });
+  }
+  function handheldClosed(to) {
+    A.handheld = null;
+    if (!owned() || A.state !== 'ARCADE_ACTIVE') return;
+    react('collect');
+    if (A.api) A.api.redraw();
+    if (to === 'arcade') showSelect();
+    else close_('handheld');               // back to the Eye: the cabinet folds up as it always does
+  }
   function showSelect() {
     stopGame();
     paintBackdrop(null);
     showPanel('select');
   }
   function openCart(entry) {
+    if (isHandheld(entry)) { openHandheld(entry); return; }
     A.entry = entry;
     A.prefs.last = entry.id; savePrefs();
     paintBackdrop(entry);
@@ -777,6 +830,7 @@
   function play(mode) {
     const entry = A.entry;
     if (!entry) return;
+    if (isHandheld(entry)) { openHandheld(entry); return; }
     A.mode = mode || (entry.modes ? entry.modes[0].id : null);
     ensureAudio();                                  // a tap: the moment Android and Safari allow sound to start
     if (!A.prefs.seen[entry.id]) { showPanel('help', 'first'); return; }
@@ -786,6 +840,7 @@
   function launchRound() {
     const entry = A.entry, gen = A.gen;
     if (!entry || A.state !== 'ARCADE_ACTIVE') return;
+    if (isHandheld(entry)) { openHandheld(entry); return; }
     if (A.game && A.game.id === entry.id) { startRound(); return; }
     stopGame();
     showPanel('loading');
@@ -809,8 +864,9 @@
       box.append(el('h2', { class: 'arcade-machine', text: 'Eye Arcade' }));
       const grid = el('div', { class: 'arcade-carts', role: 'list' });
       CATALOG.forEach((g, i) => {
-        const best = bestsOf(g).filter((b) => b.value > 0).map((b) => (g.bests.length > 1 ? b.label + ' ' : 'Best ') + b.value).join(' · ');
-        const card = el('button', { type: 'button', class: 'arcade-cart' + (A.prefs.last === g.id ? ' last' : ''), role: 'listitem', 'data-game': g.id, 'aria-label': `${g.title}. ${g.blurb}${best ? ' ' + best : ''}` },
+        let best = bestsOf(g).filter((b) => b.value > 0).map((b) => (g.bests.length > 1 ? b.label + ' ' : 'Best ') + b.value).join(' · ');
+        if (isHandheld(g)) { let n = 0; try { n = Number(localStorage.getItem('eyes.gba.count.v1')) || 0; } catch {} best = n ? n + (n === 1 ? ' game' : ' games') : 'Add your games'; }
+        const card = el('button', { type: 'button', class: 'arcade-cart' + (A.prefs.last === g.id ? ' last' : '') + (isHandheld(g) ? ' wide' : ''), role: 'listitem', 'data-game': g.id, 'aria-label': `${g.title}. ${g.blurb}${best ? ' ' + best : ''}` },
           artCanvas(g, 48, 30), el('span', { class: 'arcade-cart-title', text: g.title }), el('span', { class: 'arcade-cart-best', text: best || 'New' }));
         card.addEventListener('click', (e) => { e.stopPropagation(); openCart(g); });
         card.addEventListener('pointerenter', () => browseReaction(g, card));
@@ -1125,6 +1181,8 @@
   }
   function closeNow(reason) { ++A.gen; finish(reason); }
   function finish(reason) {
+    if (A.handheld && window.EyesGBA && EyesGBA.isOpen()) EyesGBA.interrupt(reason);
+    A.handheld = null;
     stopLoop();
     clearTimeout(A.resultTimer); clearTimeout(A.noteTimer);
     releaseInput();
@@ -1142,6 +1200,7 @@
   }
   function back() {
     if (!owned()) return false;
+    if (A.handheld) return window.EyesGBA && EyesGBA.isOpen() ? EyesGBA.back() : true;
     if (A.state === 'ARCADE_CLOSING') return true;
     if (A.state === 'ARCADE_OPENING' || A.state === 'ARCADE_ERROR') { close_('back', true); return true; }
     const s = A.game && A.game.status();
@@ -1153,6 +1212,7 @@
   }
   function suspend(reason) {
     if (!owned()) return;
+    if (A.handheld && window.EyesGBA) EyesGBA.suspend(reason);
     if (A.state === 'ARCADE_CLOSING') { closeNow(reason); return; }
     pauseGame('hidden');
     stopLoop();
@@ -1160,6 +1220,7 @@
   }
   function interrupt(reason) {
     if (!owned()) return;
+    if (A.handheld && window.EyesGBA) { A.handheld = null; EyesGBA.interrupt(reason); }   // it saves, then goes
     closeNow(reason);
   }
   document.addEventListener('visibilitychange', () => {
@@ -1196,7 +1257,7 @@
     play: (mode) => { if (!owned() || !A.entry) return false; play(mode); return true; },
     diagnostics: () => ({
       state: A.state, panel: A.panel, game: A.game ? A.game.status() : null, loop: !!A.raf,
-      entry: A.entry ? A.entry.id : null, mode: A.mode, engine: A.game ? A.game.id : null, round: A.round, reportedRound: A.reportedRound,
+      entry: A.entry ? A.entry.id : null, mode: A.mode, handheld: A.handheld || null, engine: A.game ? A.game.id : null, round: A.round, reportedRound: A.reportedRound,
       layout: A.L ? { portrait: A.L.portrait, scale: A.L.scale, ap: A.L.ap, screen: A.L.screen, zones: A.L.zones, stick: A.L.stick, pulse: A.L.pulse, pause: A.L.pause, rx: A.L.rx, ry: A.L.ry } : null,
       audio: A.audio ? A.audio.ctx.state : 'none', sound: soundOn(), musicAtOpen: A.musicAtOpen,
       loaded: [...loaded.keys()].filter((k) => loaded.get(k) === 'ok'), defined: [...factories.keys()],

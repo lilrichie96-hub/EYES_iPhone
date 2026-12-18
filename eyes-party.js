@@ -16,7 +16,7 @@
    on screen to come back. Battery: nothing runs unless your Eye is away on a computer and EYES is visible. */
 'use strict';
 (function (root) {
-  const V = 'epc/1';
+  const V = 'epc/1';                 // 7.0: the Party's own forms wear the Iris Controller's skin (end of eyes-party.css)
   const UP_RING = 16;
   const AIM_MS = 100;                 // coalesced aim / stick rate (~10 Hz)
   const PING_MS = 10000;              // the computer treats 25 s of silence as a lost controller (clears held aim)
@@ -51,7 +51,10 @@
     clearTimeout(S.timer);
     const a = away();
     const want = a && !document.hidden && root.EyesFirebase && root.EyesRoam ? a.device : null;
-    if (want && (S.srcFor !== want || !S.src) && !(S.deniedUntil > Date.now() && S.dev === want)) { S.dev = want; stream(); }
+    if (want && (S.srcFor !== want || !S.src) && !(S.deniedUntil > Date.now() && S.dev === want)) {
+      S.dev = want; stream();
+      if (S.announced !== want && root.EyesRoam.announce) { S.announced = want; root.EyesRoam.announce().catch(() => { S.announced = null; }); }   // 7.0: an Eye that was already there when EYES was updated
+    }
     if (!want && S.src && !(S.live && !document.hidden)) closeStream();
     if (!a && S.live) finish('Your Eye is home. The party is over for you.');
     S.timer = setTimeout(watch, S.src ? 5000 : 3000);
@@ -103,8 +106,17 @@
   }
 
   // ---------------------------------------------------------------- the channel's state
+  const channel = { base, session: () => fb().session() };
   function onNode(v) {
-    const inv = v.inv;
+    const inv = v.inv, iris = root.EyesIris;
+    // 7.0: the same private channel also carries the Universal Iris Controller (eyes-iris.js). One at a time.
+    if (iris) {
+      if (iris.isIris(inv)) {
+        if (S.live) finish('', true);
+        hideInvite(); iris.node(v, channel); return;
+      }
+      iris.node(null, channel);
+    }
     const fresh = inv && typeof inv.sid === 'string' && inv.exp > Date.now() - 30000;
     if (S.live && (!inv || inv.sid !== S.sid || inv.st === 'end' || !fresh)) {
       return finish(inv && inv.st === 'end' ? 'The party is over. Your Eye is back on the computer.' : 'The party ended.');
@@ -117,6 +129,8 @@
       if (!S.live) begin(inv);
     } else if (answered === false) {
       hideInvite();
+    } else if (!S.live && !inv.c && iris && iris.expectsParty()) {
+      if (S.joining !== inv.sid) { S.joining = inv.sid; answer(true).then((ok) => { S.joining = null; if (ok && !S.live) begin(inv); }); }   // started from the Iris Controller: already asked
     } else if (!S.live && S.dismissed !== inv.sid) {
       showInvite(inv);
     }
@@ -158,10 +172,12 @@
     clearInterval(S.pingTimer);
     S.pingTimer = setInterval(() => { if (S.live && !document.hidden) send({ t: 'ping' }); }, PING_MS);
     send({ t: 'ping' });                      // tells the computer this phone is here (it answers with welcome + layout)
+    if (root.EyesIris) EyesIris.partyBegan();
     if (root.EyesParty.onBegin) try { root.EyesParty.onBegin(); } catch (e) {}
   }
-  function finish(text) {
+  function finish(text, quick) {
     if (!S.live && !S.ui) return;
+    if (S.live && root.EyesIris && !quick) setTimeout(() => EyesIris.partyEnded(), 2600);
     S.live = false; S.ended = true;
     clearInterval(S.pingTimer); S.q = []; S.cont = null;
     cancelAim(true); releaseStick(true);
@@ -169,7 +185,7 @@
     store('n', null);
     // the normal EYES screens come back by themselves a moment later
     clearTimeout(S.closeT);
-    S.closeT = setTimeout(() => { closeUi(); S.sid = null; }, 4500);
+    S.closeT = setTimeout(() => { closeUi(); S.sid = null; }, quick ? 0 : root.EyesIris ? 2500 : 4500);
   }
 
   // ---------------------------------------------------------------- sending (ordered; aim coalesced)
@@ -316,7 +332,9 @@
     if (S.ui) return;
     const U = {};
     const ov = U.root = el('div', 'ep-root'); ov.id = 'eyesParty'; ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-label', 'Eyes Party controller'); ov.hidden = true;
-    const bar = el('header', 'ep-bar');
+    U.glass = el('canvas', 'ep-glass'); U.glass.setAttribute('aria-hidden', 'true');
+    U.lids = el('div', 'ep-lids'); U.lids.setAttribute('aria-hidden', 'true'); U.lids.append(el('i'), el('i')); ov.append(U.glass);
+    const bar = el('div', 'ep-bar');
     U.mini = el('canvas', 'ep-mini'); U.mini.width = U.mini.height = 72; U.mini.setAttribute('aria-hidden', 'true');
     U.name = el('b', 'ep-name', S.eye.name);
     U.net = el('span', 'ep-net off', 'Connecting…'); U.net.setAttribute('role', 'status'); U.net.setAttribute('aria-live', 'polite');
@@ -327,7 +345,7 @@
     U.prompt = el('p', 'ep-prompt'); U.prompt.setAttribute('aria-live', 'polite');
     const view = (id) => { const v = el('section', 'ep-view'); v.dataset.v = id; main.append(v); return v; };
     main.append(U.prompt);
-    view('wait').append(el('div', 'ep-waiter'));
+    U.waitEye = el('canvas', 'ep-big'); view('wait').append(U.waitEye);
     const vs = view('slingshot');
     U.chips = el('div', 'ep-chips'); U.pad = el('canvas', 'ep-pad'); U.pad.setAttribute('aria-label', 'Slingshot: pull your Eye back and let go');
     vs.append(U.chips, U.pad, el('p', 'ep-hint', 'Pull your Eye back · let go to launch · bring it back to the middle to cancel'));
@@ -350,7 +368,7 @@
     const dn = el('button', 'ep-big-btn ghost', 'Stay'); dn.type = 'button';
     U.dlg.append(dq, el('div', 'ep-row'));
     U.dlg.lastChild.append(dy, dn);
-    ov.append(bar, main, em, U.dlg);
+    ov.append(bar, main, em, U.lids, U.dlg);
     U.pill = el('button', 'ep-pill'); U.pill.type = 'button'; U.pill.hidden = true;
     U.pillEye = el('canvas', 'ep-mini'); U.pillEye.width = U.pillEye.height = 56;
     U.pillText = el('span', '', 'Eyes Party · back to controller');
@@ -391,8 +409,12 @@
     S.ui.net.className = 'ep-net ' + (ok ? 'on' : 'off');
   }
   function show(name) {
+    const was = S.layout;
     S.layout = name;
     if (!S.ui) return;
+    S.ui.root.dataset.layout = name;
+    // 7.0: between two arrangements the whole controller blinks (never while a thumb is aiming or steering)
+    if (was !== name && S.open && !(root.EyesIris && EyesIris.calm())) { const L = S.ui.lids; L.classList.remove('blink'); void L.offsetWidth; L.classList.add('blink'); }
     for (const v of S.ui.root.querySelectorAll('.ep-view')) v.classList.toggle('on', v.dataset.v === name);
     S.ui.emotes.hidden = name === 'ended';
     S.ui.leave.hidden = S.leaving || name === 'ended' || !S.live;
@@ -537,7 +559,7 @@
     const pad = S.ui.pad, r = pad.getBoundingClientRect(), w = r.width, h = r.height, g = padG;
     if (!w || !h) return;
     g.clearRect(0, 0, w, h);
-    const tint = '#7ef6ee', ax = w / 2, ay = h * 0.42, size = Math.min(w, h) * 0.17;
+    const tint = S.tint || '#7ef6ee', ax = w / 2, ay = h * 0.42, size = Math.min(w, h) * 0.17;
     // the slingshot's posts and band
     const px = size * 1.9, py = ay + size * 0.15;
     g.strokeStyle = '#3a4c55'; g.lineWidth = 6; g.lineCap = 'round';
@@ -620,8 +642,14 @@
     if (vis && S.ui) {
       const m = S.ui.mini.getContext('2d'); m.clearRect(0, 0, 72, 72); paint(m, 36, 36, 24, {});
       if (!S.ui.pill.hidden) { const p = S.ui.pillEye.getContext('2d'); p.clearRect(0, 0, 56, 56); paint(p, 28, 28, 19, {}); }
+      if (S.open && root.EyesIris && EyesIris.dress) {
+        const still = S.layout === 'wait' || S.layout === 'spectate' || S.layout === 'results' || S.layout === 'ended', b = S.ui.root.getBoundingClientRect();
+        let at = { x: .5, y: .42 };
+        if (still) { const c = { wait: S.ui.waitEye, spectate: S.ui.spec, results: S.ui.resEye, ended: S.ui.endEye }[S.layout].getBoundingClientRect(); if (c.width && b.height) at = { x: (c.x + c.width / 2 - b.x) / b.width, y: (c.y + c.height / 2 - b.y) / b.height, gate: S.layout === 'wait' ? c.width * .28 : 0 }; }
+        S.tint = 'rgb(' + EyesIris.dress(S.ui.root, S.ui.glass, performance.now(), at).map(Math.round).join() + ')';
+      }
       if (S.open && S.layout === 'slingshot') drawPad();
-      for (const [name, c] of [['spectate', S.ui.spec], ['results', S.ui.resEye], ['ended', S.ui.endEye]]) {
+      for (const [name, c] of [['wait', S.ui.waitEye], ['spectate', S.ui.spec], ['results', S.ui.resEye], ['ended', S.ui.endEye]]) {
         if (S.open && S.layout === name) { if (c.width !== 240) { c.width = c.height = 240; } const g = c.getContext('2d'); g.clearRect(0, 0, 240, 240); paint(g, 120, 120, 66, {}); }
       }
     }

@@ -1,4 +1,5 @@
 /* EYES 4.4.3 · The Ability Satellite and Ability Wheel.
+   6.8: the Phone Organ (phone-organ.js) joins the practical group, after Pocket, with a dialling preview.
    5.2: abilities may register with wheel:false (reached through another ability); Play is now a fork (play-hub.js).
    5.3: Journal (eyes-journal.js) joins the wheel after Play, with a reading preview.
    5.0: the order is declared (Vision, Weather, Pocket, Arcade, Eye Contact, Play: practical, then play and
@@ -95,8 +96,11 @@
     if (window.EYES_WEB && !window.EYES_IOS_ABILITIES) return [];
     // 5.2: an ability registered with wheel:false is reached through another one (Play leads to Play together
     // and Slingshot); launch() and claim() still find it
+    // 7.0: which ones ride on the wheel, and in what order, is the owner's choice (eyes-satellites.js)
+    if (window.EyesSatellites) { try { return EyesSatellites.onWheel(registry.filter(usable)); } catch {} }
     return registry.filter((a) => { if (a.wheel === false) return false; try { return a.available ? !!a.available() : true; } catch { return false; } });
   }
+  const usable = (a) => { try { return a.available ? !!a.available() : true; } catch { return false; } };
   function satellitePoint(g) {
     // upper-left of the Eye, outside the body; the notification glint lives upper-right and the
     // music/shortcut switch lower-left, so the three never meet
@@ -437,7 +441,7 @@
   // (the same channel an ability uses), it lasts about a second, a release fades it in 0.2 s, and a normal
   // tap still opens the ability at once. One preview at a time; no timers or listeners outlive the wheel.
   const HOLD_MS = 420, SLOP = 14;
-  const PREVIEW_DUR = { vision: 1300, weather: 1500, pocket: 1350, arcade: 1200, contact: 1250, play: 1150, journal: 1400 };   // 5.3: journal
+  const PREVIEW_DUR = { vision: 1300, weather: 1500, pocket: 1350, arcade: 1200, contact: 1250, play: 1150, journal: 1400, phone: 1250 };   // 5.3: journal · 6.8: phone
   const PV = { id: null, item: null, at: 0, dur: 0, rel: 0, relFrom: 1, wx: null, seed: 0, count: 0, cancelled: 0, byId: {} };
   const hold = { it: null, id: null, x: 0, y: 0, timer: 0 };
   function currentSky() {
@@ -544,6 +548,11 @@
       const line = u < 0.42 ? u / 0.42 : u < 0.8 ? (u - 0.42) / 0.38 : 1, row = u < 0.42 ? 0 : 1;
       P.look = 0.7 * a; P.gaze = { x: -0.3 + 0.6 * ease(line), y: 0.34 + 0.1 * row };
       P.pupilK = 1 + 0.06 * a; P.glow = 1 + 0.08 * a * B(u, 0.88, 0.08); P.bodySy = 1 - 0.012 * a; P.dy = (1.5 - 2 * B(u, 0.88, 0.08)) * a;
+    } else if (id === 'phone') {
+      // 6.8: he focuses, then glances once around his iris as the dial forms in it
+      const ring = ease((u - 0.15) / 0.35);
+      P.look = 0.5 * a; P.gaze = { x: 0.12 * Math.sin(u * Math.PI * 2) * ring, y: -0.06 };
+      P.pupilK = 1 - 0.22 * a; P.glow = 1 + 0.07 * a; P.bodySy = 1 + 0.01 * a;
     } else if (id === 'play') {
       // crouch, hop, land with a squash and a wiggle
       const crouch = B(u, 0.18, 0.07), air = clamp((u - 0.24) / 0.36), hop = Math.sin(air * Math.PI) * (u > 0.24 && u < 0.6 ? 1 : 0), land = B(u, 0.62, 0.05);
@@ -654,6 +663,17 @@
         const s = satellitePoint(g), e = ((t - PV.at) / 700) % 1;
         ctx.strokeStyle = g.tint(1.2, 0.45 * a * (1 - e)); ctx.lineWidth = 1;
         ctx.beginPath(); ctx.arc(s.x, s.y, 6 + 14 * e, 0, TAU); ctx.stroke();
+      }
+    } else if (id === 'phone') {
+      // 6.8: twelve dial notches bead around the iris, one after another, then one lights as if pressed
+      const n = 12, rr = R * 0.78, dot = Math.max(1.2, R * 0.07);
+      for (let i = 0; i < n; i++) {
+        const on = ease((u - 0.1 - i * 0.025) / 0.12) * a;
+        if (on <= 0.01) continue;
+        const an = -Math.PI / 2 + (i / n) * TAU, x = C.x + Math.cos(an) * rr, y = C.y + Math.sin(an) * rr;
+        const lit = i === 4 ? B(u, 0.78, 0.07) : 0;
+        ctx.fillStyle = g.tint(1.3 + lit * 0.4, (0.35 + 0.5 * lit) * on);
+        ctx.beginPath(); ctx.arc(x, y, dot * (1 + 0.5 * lit), 0, TAU); ctx.fill();
       }
     } else if (id === 'play') {
       // a few motes kicked up when it lands
@@ -861,7 +881,8 @@
   // 5.1: Slingshot joins the practical (utility) group, after Pocket.
   // 5.2: Slingshot moves under Play (play-hub.js): the wheel's Play is the fork to Play together and Slingshot.
   // 5.3: Journal, his scrapbook, sits after Play.
-  const ORDER = ['vision', 'weather', 'pocket', 'arcade', 'contacthub', 'contact', 'playhub', 'journal', 'play', 'slingshot'];
+  // 6.8: Phone joins the practical group last, so the existing abilities keep their places on the arc.
+  const ORDER = ['vision', 'weather', 'pocket', 'phone', 'arcade', 'contacthub', 'contact', 'playhub', 'journal', 'play', 'slingshot'];
   const rank = (id) => { const i = ORDER.indexOf(id); return i < 0 ? ORDER.length : i; };
   function register(ability) {
     if (!ability || !ability.id || registry.some((a) => a.id === ability.id)) return false;
@@ -891,6 +912,7 @@
     close: () => closeWheel('api'),
     busy: (t) => fps(t) > 0,
     order: () => registry.map((a) => a.id),
+    usable: () => registry.filter(usable).map((a) => ({ id: a.id, label: a.label, icon: a.icon })),      // 7.0
     // test-only: start / end a preview as a hold would (not reachable from any screen)
     _preview: { start: (id) => { const it = wheel.items.find((x) => x.ability.id === id); return !!(it && startPreview(it) && (it.held = true)); }, end: () => endPreview('release'), active: () => PV.id },
     diagnostics: () => ({

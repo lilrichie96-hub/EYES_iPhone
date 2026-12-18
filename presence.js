@@ -18,7 +18,7 @@
     'link-resonance': 85, 'link-send': 80, 'link-spark-out': 80,
     'link-calm-out': 80, 'link-hello': 82,
     notification: 81, peek: 76,
-    inspect: 60, anticipate: 60, reach: 63, folder: 68, unfold: 68, fold: 68, merge: 68,
+    inspect: 60, anticipate: 60, reach: 63, folder: 68, unfold: 68, pour: 68, gulp: 68, fold: 68, merge: 68,
     charge: 56, full: 56, low: 56, music: 55, morning: 52,
     'greet-big': 52, 'greet-familiar': 52, stir: 62,
     'anticipate-pet': 54, 'wake-wary': 82,
@@ -71,7 +71,10 @@
     };
   }
   function mode(state) {
-    if (!state.media?.hidden && (state.media?.playing || state.media?.holdUntil > Date.now()))
+    if (
+      !state.media?.hidden &&
+      ((state.media?.playing && !state.media?.pending) || state.media?.holdUntil > Date.now())
+    )
       return 'music';
     if (state.battery <= 20 && !state.charging) return 'low';
     if (state.battery >= 99) return 'full';
@@ -559,6 +562,9 @@
           peek: 790,
           inspect: 620,
           unfold: 1000,
+          // 4.4.9: the drawer pours out of the pupil, and is swallowed back
+          pour: 980,
+          gulp: 760,
           fold: 660,
           anticipate: 570,
           merge: 880,
@@ -794,6 +800,19 @@
             low += 0.32 * swell;
             up += 0.05 * swell;
             break;
+          case 'pour':
+            // the pupil opens wide, as if the apps come from somewhere deep inside
+            up -= 0.14 * swell;
+            pupil *= 1 + 0.55 * swell;
+            break;
+          case 'gulp': {
+            // opens to take them, then a small swallow: tighter than rest for a moment
+            const g = Math.sin(Math.PI * 2 * ease(u)) * (u < 0.5 ? 1 : 0.55);
+            pupil *= 1 + 0.38 * g;
+            up -= 0.06 * swell;
+            low += 0.12 * Math.max(0, -g);
+            break;
+          }
           case 'inspect':
           case 'pickup':
           case 'peek':
@@ -1055,6 +1074,18 @@
             p.x = r.vector.x * 2.8 * settle;
             p.tilt = r.vector.x * 0.02 * settle;
             p.focus += 0.025 * swell;
+            break;
+          case 'pour':
+            p.sy -= 0.05 * swell;
+            p.sx += 0.04 * swell;
+            p.focus += 0.18 * swell;
+            p.glow += 0.22 * swell;
+            break;
+          case 'gulp':
+            p.sx -= 0.035 * swell;
+            p.sy += 0.05 * Math.sin(Math.PI * clamp(u * 1.6));
+            p.focus += 0.1 * swell;
+            p.glow += 0.12 * swell;
             break;
           case 'folder':
           case 'unfold':

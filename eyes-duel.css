@@ -168,3 +168,45 @@ html #eyesDuel .ed-top, html[data-skin] #eyesDuel .ed-top { position: relative; 
 #eyesDuel[data-motion=gentle] .ed-banner.show.go { animation-duration: 1.7s; }
 #eyesDuel[data-motion=off], #eyesDuel[data-motion=off] * { animation: none !important; transition: none !important; }
 @media (prefers-reduced-motion: reduce) { #eyesDuelCall { animation: none; } }
+
+/* ---------- 6.10 Overdrive: light, arena and moments ---------- */
+/* the dimmer sits over the sky only, so the Eyes and their light stay bright while the arena goes dark around them */
+#eyesDuel .ed-light { position: absolute; inset: 0; pointer-events: none; opacity: 0; --lx: 50%; --ly: 50%; --lc: 235, 240, 255;
+  background: radial-gradient(circle at var(--lx) var(--ly), rgba(var(--lc), 0.2) 0, rgba(var(--lc), 0.05) 22%, rgba(1, 2, 5, 0.93) 64%); will-change: opacity; }
+#eyesDuel .ed-under { position: absolute; inset: 0; width: 100%; height: 100%; display: block; pointer-events: none; }
+#eyesDuel[data-motion=off] .ed-light, #eyesDuel[data-motion=off] .ed-under { display: none; }
+/* the special button glows in your Eye's colour once it is ready */
+#eyesDuel .ed-move.ed-ready .ed-orb { box-shadow: inset 0 0 16px rgba(var(--me, 111, 193, 202), 0.3), 0 0 22px rgba(var(--me, 111, 193, 202), 0.45); animation: ed-ready2 1.6s ease-in-out infinite; }
+#eyesDuel .ed-move.ed-ready b { color: #fff; text-shadow: 0 0 12px rgba(var(--me, 111, 193, 202), 0.9); }
+@keyframes ed-ready2 { 50% { box-shadow: inset 0 0 22px rgba(var(--me, 111, 193, 202), 0.45), 0 0 34px rgba(var(--me, 111, 193, 202), 0.7); } }
+#eyesDuel .ed-move:active b { transform: scale(0.96); }
+#eyesDuel .ed-tag.ed-ready .ed-pips i.on { box-shadow: 0 0 10px rgba(var(--me, 111, 193, 202), 1), 0 0 3px #fff; }
+#eyesDuel .ed-tag-them.ed-ready .ed-pips i.on { box-shadow: 0 0 10px rgba(var(--them, 230, 160, 150), 1), 0 0 3px #fff; }
+/* banners with weight: Victory, Defeat, ×1.5 */
+#eyesDuel .ed-banner.win span { font-weight: 600; font-style: italic; font-size: 40px; letter-spacing: 0.2em; color: #fff;
+  text-shadow: 0 0 18px rgba(var(--me, 111, 193, 202), 1), 0 0 52px rgba(var(--me, 111, 193, 202), 0.75), 0 2px 0 rgba(0, 0, 0, 0.6); }
+#eyesDuel .ed-banner.loss span { font-weight: 400; font-size: 32px; }
+#eyesDuel .ed-banner.sudden span { font-weight: 700; font-style: italic; font-size: 46px; letter-spacing: 0.1em; color: #ffe8ee;
+  text-shadow: 0 0 20px rgba(255, 70, 110, 0.95), 0 0 50px rgba(170, 70, 255, 0.7); }
+#eyesDuel .ed-banner.show.go.win, #eyesDuel .ed-banner.show.go.sudden { animation: ed-slam 1.6s cubic-bezier(.2, .9, .3, 1.2) both; }
+@keyframes ed-slam { 0% { opacity: 0; transform: scale(2.2) skewX(-8deg); } 14% { opacity: 1; transform: scale(0.96) skewX(-8deg); } 22% { transform: scale(1) skewX(-6deg); } 78% { opacity: 1; } 100% { opacity: 0; transform: scale(1.04) skewX(-6deg); } }
+#eyesDuel[data-motion=gentle] .ed-banner.show.go.win, #eyesDuel[data-motion=gentle] .ed-banner.show.go.sudden { animation: ed-banner 1.9s ease both; }
+#eyesDuel[data-motion=gentle] .ed-move.ed-ready .ed-orb { animation: none; }
+
+/* ---------- 7.0 Frames ---------- */
+#eyesDuel .ed-summon { align-self: center; display: grid; grid-template-columns: 34px auto; column-gap: 10px; align-items: center; text-align: left; margin: 0 0 10px; padding: 7px 20px 7px 8px; min-height: 50px; border-radius: 999px; border: 1.5px solid rgba(var(--fr), 0.45); background: rgba(var(--fr), 0.08); color: var(--ink); opacity: 0.5; transition: transform 0.15s; }
+#eyesDuel .ed-summon.on { opacity: 1; border-color: rgb(var(--fr)); background: radial-gradient(circle at 12% 50%, rgba(var(--fr), 0.5), rgba(var(--fr), 0.14) 60%); box-shadow: 0 0 34px rgba(var(--fr), 0.38); animation: ed-summon 1.7s ease-in-out infinite; }
+#eyesDuel .ed-summon:active { transform: scale(0.96); }
+#eyesDuel .ed-summon i { grid-row: span 2; width: 34px; height: 34px; border-radius: 50%; background: radial-gradient(circle, #05080c 0 24%, rgb(var(--fr)) 26% 44%, transparent 46% 56%, rgb(255, 214, 140) 58% 68%, transparent 70%); }
+#eyesDuel .ed-summon b { font-weight: 600; font-size: 15.5px; } #eyesDuel .ed-summon small { font-size: 11.5px; color: var(--dim); }
+#eyesDuel .ed-f-vanguard { --fr: 140, 204, 255; } #eyesDuel .ed-f-titan { --fr: 255, 148, 107; } #eyesDuel .ed-f-wisp { --fr: 230, 158, 255; } #eyesDuel .ed-f-strider { --fr: 115, 242, 217; }
+@keyframes ed-summon { 50% { box-shadow: 0 0 52px rgba(var(--fr), 0.62); } }
+#eyesDuel .ed-worn { margin: 0 0 10px; text-align: center; font-size: 13.5px; letter-spacing: 0.06em; color: rgb(255, 224, 168); }
+#eyesDuel .ed-ui[data-solo="1"] .ed-timer { visibility: hidden; }
+#eyesDuel .ed-tag[data-fr]::after { content: attr(data-fr); display: block; font-size: 11.5px; letter-spacing: 0.06em; color: rgb(255, 224, 168); }
+#eyesDuel .ed-banner.frame span { color: #ffe9c0; text-shadow: 0 0 30px rgba(255, 205, 120, 0.9), 0 2px 0 #7a4c12; }
+@media (max-height: 480px) { #eyesDuel .ed-summon { position: absolute; right: 16px; bottom: calc(100% + 4px); margin: 0; } #eyesDuel .ed-panel { position: relative; } #eyesDuel .ed-worn { margin: 0 0 2px; } }
+#eyesDuel[data-motion=gentle] .ed-summon.on, #eyesDuel[data-motion=off] .ed-summon.on { animation: none; }
+#eyesDuel .ed-move b { white-space: normal; line-height: 1.15; min-height: 1.15em; }
+/* other doors keep out of a full-screen battle */
+body:has(#eyesDuel) #backyardSatellite, body:has(#eyesSolo) #backyardSatellite { visibility: hidden; }

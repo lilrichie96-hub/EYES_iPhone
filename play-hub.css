@@ -27,3 +27,4 @@ html[data-ability='playhub'] #home footer,
 html[data-ability='playhub'] #home .weather-chip { opacity: 0.12; pointer-events: none; }
 
 html[data-ability="contacthub"] #home #timeBlock, html[data-ability="contacthub"] #home #homeApps, html[data-ability="contacthub"] #home #dock {opacity:.12;pointer-events:none}
+html[data-ability="contacthub"] #home footer, html[data-ability="contacthub"] #home .weather-chip { opacity: .12; pointer-events: none; }

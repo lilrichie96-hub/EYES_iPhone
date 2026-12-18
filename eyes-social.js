@@ -234,7 +234,9 @@
       const tabs = b.querySelectorAll('.es-tabs button'), host = $('esTab');
       const show = (tab) => { tabs.forEach((t) => t.classList.toggle('on', t.dataset.tab === tab)); host.innerHTML = ''; sheetEyes = []; ({ eyes: dexEyes, traits: dexTraits, card: dexCard })[tab](host); tick(); };
       tabs.forEach((t) => { t.onclick = () => show(t.dataset.tab); });
-      show(views.dex.tab || 'eyes'); views.dex.tab = null;
+      const want = views.dex.tab;
+      views.dex.tab = null; show(want === 'traits' || want === 'card' ? want : 'eyes');
+      if (want === 'mine') setTimeout(() => { const m = sheet && sheet.querySelector('.es-tabs [data-tab=mine]'); if (m) m.click(); }, 0);      // the Legacy tab is added just after this sheet is built
     }, { view: 'dex' });
   };
   function dexEyes(host) {
@@ -510,8 +512,7 @@
 
   // ---------- go ----------
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => { mountOptic(); boot(); }); else { mountOptic(); boot(); }
-  root.EyesSocial = { friends: () => views.friends(), dex: () => views.dex(), play: () => views.play(), addCard, close: closeSheet, caption, notifyBlock,
+  root.EyesSocial = { friends: () => views.friends(), dex: (tab) => { if (tab) views.dex.tab = tab; views.dex(); }, play: () => views.play(), addCard, close: closeSheet, caption, notifyBlock,
     shareEyes: () => views.shareEyes(), report: () => views.report(), deliveryNote: () => DELIVERY_NOTE(), _report: { reportText, deviceFacts, SHARE_EYES_TEXT, GET_URL, SUPPORT_EMAIL },
     list: () => { closeSheet(); views.friends(true); } };
 })(window);
-

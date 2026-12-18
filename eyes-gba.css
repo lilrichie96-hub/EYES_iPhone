@@ -1,0 +1,63 @@
+/* EYES 6.9 · the handheld's frame in EYES (eyes-gba.js). The console itself is drawn inside its own document
+   (gba/handheld.css); this only holds it above everything while it's out, and opens it out of the Eye.
+   6.9.2: the transformation canvas (eyes-gba-morph.js) sits above the frame; the frame stays invisible and
+   untouchable until the console has said it is ready, then the two cross-fade. */
+#eyesGba {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483100;            /* above every EYES layer: nothing can pop over a running game */
+  touch-action: none;
+  -webkit-tap-highlight-color: transparent;
+  user-select: none;
+  -webkit-user-select: none;
+}
+#eyesGba.aside { visibility: hidden; pointer-events: none; }   /* a call or an alarm is showing */
+#eyesGba .eg-shell {
+  --eg-acc: rgb(111, 193, 202);
+  --eg-body: rgb(16, 28, 33);
+  --eg-body2: rgb(6, 10, 12);
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background: radial-gradient(120% 95% at 50% 45%, var(--eg-body), var(--eg-body2) 75%, #020304);
+}
+#eyesGba .eg-shell::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  box-shadow: inset 0 0 0 2px var(--eg-acc), inset 0 0 60px var(--eg-acc);
+  opacity: 0;
+  transition: opacity 600ms ease;
+}
+#eyesGba.opening .eg-shell,
+#eyesGba.closing .eg-shell { transition: clip-path 460ms cubic-bezier(0.2, 0.8, 0.2, 1); will-change: clip-path; }
+#eyesGba.opening .eg-shell::after { opacity: 0.55; transition: none; }
+#eyesGba.closing .eg-shell::after { opacity: 0.4; }
+#eyesGba .eg-frame {
+  position: absolute;
+  left: 0;
+  top: 0;
+  border: 0;
+  margin: 0;
+  padding: 0;
+  display: block;
+  transform-origin: 0 0;
+  background: transparent;
+  color-scheme: dark;
+  opacity: 0;
+  transition: opacity 240ms ease 120ms;
+}
+#eyesGba .eg-frame.shown { opacity: 1; }
+#eyesGba.closing .eg-frame { transition: opacity 120ms ease; }
+#eyesGba.still *, #eyesGba.still *::after { transition: none !important; }
+
+#eyesGba .eg-status p { max-width: 32em; line-height: 1.5; }
+#eyesGba .eg-status button { min-height: 48px; min-width: 160px; padding: 10px 20px; font: inherit; }
+#eyesGba .eg-status button:focus-visible { outline: 3px solid #91e3ef; outline-offset: 3px; }
+
+/* ---------- 6.9.2 · the transformation ---------- */
+#eyesGba .eg-morph { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 1; pointer-events: none; display: block; }
+#eyesGba .eg-frame:not(.shown) { pointer-events: none; }
+#eyesGba.morphing .eg-frame { transition: none; }   /* the drawing cross-fades over a steady console, not both at once */
+#eyesGba.morphing .eg-shell { will-change: opacity; }

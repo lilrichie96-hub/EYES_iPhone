@@ -96,3 +96,6 @@ body:has(#eyesPlay) #homeApps, body:has(#eyesPlay) #dock, body:has(#eyesPlay) #h
 .es-row a.es-primary { background: #dfeff1; color: #061014 !important; font-weight: 600; }
 .es-row .es-quiet { background: transparent; border-color: transparent; color: rgba(223,239,241,0.7); flex: none; }
 .es-sendto .es-mono { font-size: 13px; }
+
+/* Staring contest owns its message area; restore home clock automatically on exit. */
+body:has(#eyesPlay #stareMsg) #home #timeBlock { visibility: hidden; pointer-events: none; }

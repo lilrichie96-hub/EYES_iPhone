@@ -111,6 +111,19 @@
   border-radius: 0;
   background: var(--void);
 }
+.polish-bloom {
+  position: absolute;
+  width: 120px;
+  height: 120px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(var(--eye-rgb), 0.55), rgba(var(--eye-rgb), 0.18) 45%, transparent 70%);
+  mix-blend-mode: screen;
+  will-change: transform, opacity;
+}
+#drawer.pouring {
+  transform-origin: 50% 50%;
+  will-change: transform, opacity;
+}
 .polish-flyer {
   position: absolute;
   display: flex;

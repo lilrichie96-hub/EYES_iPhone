@@ -9,7 +9,7 @@
      lids           { upper, lower } 0 open .. 1 shut  pupilScale, light, breathing, sleepDim, energy
      color(mult, alpha, alternate)  the eye's light; defaults to its own DNA colours
      material       skin strengths { halo, caustic, rim, catch }; own = DNA colours (Your Eye skin)
-     music, t (ms), motion, lowPower, irisLightK, irisScaleK, haloBoost
+     music, t (ms), motion, lowPower, irisLightK, irisScaleK, haloBoost, pupilAlpha (4.4.3, default 1)
      reveal         { body, iris, pupil, pattern, glass, rare } 0..1 while it is being born (omit = whole)
      sweep          0..1 a band of first light across the glass (omit = none)
      hooks          launcher extras painted in the right layer: paintBody, paintSkinIris, paintMaterial,
@@ -103,7 +103,6 @@
     }
     // the pupil: a luminous core in its own shape (spreading like ink as it forms)
     if (rU > 0.001) {
-      const pupilAlpha = P.pupilAlpha == null ? 1 : clamp(P.pupilAlpha);
       if (rU < 1) {
         const ink = ctx.createRadialGradient(gx, gy, 0, gx, gy, pupilR * 2.4);
         ink.addColorStop(0, color(0.9, 0.5 * (1 - rU))); ink.addColorStop(1, color(0.6, 0));
@@ -112,6 +111,7 @@
       const pg = ctx.createRadialGradient(gx, gy, 0, gx, gy, pupilR);
       pg.addColorStop(0, `rgba(235,255,252,${light})`); pg.addColorStop(0.3, `rgba(216,251,246,${light * 0.98})`);
       pg.addColorStop(0.58, color(0.95, light * 0.85)); pg.addColorStop(1, color(0.8, 0));
+      const pupilAlpha = P.pupilAlpha == null ? 1 : clamp(P.pupilAlpha);   // 4.4.3: Vision's lens replaces the pupil
       ctx.save();
       ctx.globalAlpha *= (1 - m) * pupilAlpha;
       ctx.fillStyle = pg; ctx.beginPath();
