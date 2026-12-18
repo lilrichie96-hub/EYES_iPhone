@@ -11,7 +11,7 @@ window.EYES_SITE = {
 
   // The EYES iPhone app (the repository root, NOT this /get/ page).
   iphoneUrl: 'https://lilrichie96-hub.github.io/EYES_iPhone/',
-  iphoneVersion: '6.8.0 (Party 3.1.1)',
+  iphoneVersion: '7.0.0',
 
   // Problem reports. Leave empty to hide the line.
   supportEmail: 'lilrichie96@gmail.com',
