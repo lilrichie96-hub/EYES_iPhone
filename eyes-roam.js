@@ -461,6 +461,7 @@
 
   // ---------------------------------------------------------------- 5.5 Shared Backyard (guest side)
   const YARD_PREFIX = 'EYESYARD1:';
+  const HOME_MS = 11.5 * 3600000;                 // a remembered computer: just inside the rules' 12 h, renewed at every launch
   const GRANT_MS = 6 * 3600000;                   // how long a backyard may host him (rules cap: 12 h); revocable
   function parseYard(text) {
     let s = String(text || '').trim();
@@ -470,6 +471,74 @@
     }
     s = s.slice(YARD_PREFIX.length).replace(/[\s.]/g, '');
     return /^[A-Za-z0-9_-]{32}$/.test(s) ? s : null;
+  }
+  // 7.1 · the Room: one QR (or its short code) for everybody on the sofa. room_code.py is the other half.
+  const ROOM_ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ', ROOM_SPARES = 4, ROOM_ROUNDS = 150000;
+  function parseRoomCode(text) {
+    const s = String(text || '').toUpperCase().replace(/[^0-9A-Z]/g, '').replace(/O/g, '0').replace(/[IL]/g, '1');
+    return s.length === 8 && [...s].every((c) => ROOM_ALPHABET.includes(c)) ? s : null;
+  }
+  const b64url = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  async function roomSecret(code) {
+    const t = new TextEncoder(), k = await crypto.subtle.importKey('raw', t.encode(code), 'PBKDF2', false, ['deriveBits']);
+    return b64url(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: t.encode('eyes-room-1'), iterations: ROOM_ROUNDS }, k, 192));
+  }
+  async function roomSlots(secret) {
+    const out = [secret];
+    for (let k = 1; k <= ROOM_SPARES; k++) out.push(b64url(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(secret + ':' + k))).slice(0, 32));
+    return out;
+  }
+  let codeTries = [];
+  const stopped = (signal) => { if (signal && signal.aborted) throw err('Cancelled', 'cancelled'); };
+  /** One scan -> connected. Safe to repeat: a computer this phone already knows answers "already" and nothing changes.
+      -> { device, name, already, own } */
+  async function connect(text, prefs, signal, onStage) {
+    let secret = parseYard(text);
+    if (!secret) {
+      const code = parseRoomCode(text);
+      if (!code) throw err('That isn’t an EYES room code. It is the code under the QR on the computer.', 'badcode');
+      codeTries = codeTries.filter((t) => Date.now() - t < 60000);
+      if (codeTries.length >= 6) throw err('Too many codes in a minute. Wait a moment, then check the code on the computer.', 'slow');
+      codeTries.push(Date.now());
+      secret = await roomSecret(code);
+    }
+    const me = await session(), ids = await roomSlots(secret);
+    let seen = null, busy = false;
+    for (let round = 0; round < 8; round++) {
+      for (const iid of ids) {
+        stopped(signal);
+        let d = null;
+        try { d = (await call('GET', 'yinv/' + iid)).data; } catch (e) { if (e.code !== 'denied') throw e; busy = true; continue; }
+        if (!d || !d.dev || d.exp < now() + 4000) continue;
+        if (d.dev === me.uid) throw err('That code belongs to this phone.', 'badcode');
+        const info = seen = { iid, device: d.dev, name: cleanName(d.name) || 'Computer', exp: d.exp };
+        const known = await knownComputer(info);
+        if (known) return known;
+        if (d.claim) { busy = true; continue; }
+        try { await yardClaim(info, prefs); } catch (e) { if (e.code !== 'denied') throw e; busy = true; continue; }     // someone else was quicker: take the next place
+        onStage && onStage('waiting', info);
+        const r = await yardAwait(info, signal);
+        if (r === 'cancelled') throw err('Cancelled', 'cancelled');
+        if (r === 'no') throw err('“' + info.name + '” didn’t let this phone in. Ask the person at the computer, then scan again.', 'declined');
+        if (r === 'ok') { const y = await yardGrant(info, prefs); save({ last: info.device }); return { device: info.device, name: info.name, exp: y.exp, remembered: y.remembered, already: false }; }
+      }
+      if (!busy) break;
+      await sleep(900 + Math.random() * 600);
+    }
+    throw err(seen || busy ? 'Lots of people are joining. Scan the code again in a moment.' : 'That code has been replaced. Scan the one on the computer now.', seen || busy ? 'busy' : 'expired');
+  }
+  // Is this computer already connected, in a way the server still agrees with?
+  async function knownComputer(info) {
+    const me = await session();
+    if ((await call('GET', 'dev/' + me.uid)).data?.[info.device]) {
+      save({ devices: { ...local().devices, [info.device]: (local().devices || {})[info.device] || { name: info.name, at: Date.now() } }, last: info.device });
+      return { device: info.device, name: info.name, own: true, already: true };
+    }
+    const y = (local().yards || {})[info.device];
+    if (!y || !y.remembered || (local().revoking || {})[info.device]) return null;
+    try { await renewRemembered(info.device); } catch (e) { if (!['revoked', 'denied'].includes(e.code)) throw e; return null; }      // forgotten over there: connect afresh
+    save({ last: info.device });
+    return { device: info.device, name: info.name, remembered: true, already: true };
   }
   async function yardInspect(code) {
     const iid = parseYard(code);
@@ -515,7 +584,7 @@
     await retryRevocations();
     if ((local().revoking || {})[info.device]) throw err('Finish removing the previous connection before pairing again.', 'pending');
     const me = await session();
-    const exp = now() + GRANT_MS;
+    const exp = now() + (prefs && prefs.remember ? HOME_MS : GRANT_MS);
     let remembered = false;
     if (prefs && prefs.remember) {
       // Separate durable HOSTING trust: this never creates a dev registration or ownership entry.
@@ -526,6 +595,9 @@
     const yards = Object.assign({}, local().yards);
     yards[info.device] = { name: info.name, inv:info.iid, remembered, exp: (r.data && r.data.exp) || exp, at: Date.now() };
     save({ yards });
+    // 7.1: pairing used to be the only road that created a brand-new phone's record. Without it the first launch was refused.
+    await ensureRecord();
+    await publishLook(true);
     return yards[info.device];
   }
   async function renewRemembered(device, ctx) {
@@ -534,7 +606,7 @@
     const me=await session();
     const t=(await call('GET','ytrust/'+me.uid+'/'+device,undefined,{ctx})).data;
     if(!t||t.inv!==y.inv)throw err('This desktop connection was revoked. Pair again.','revoked');
-    const exp=now()+GRANT_MS;
+    const exp=now()+HOME_MS;
     await call('PUT','guest/'+me.uid+'/'+device,{inv:t.inv,name:t.name,exp,at:{'.sv':'timestamp'}},{ctx});
     await call('PUT','ydoor/'+device+'/'+me.uid,{at:{'.sv':'timestamp'}},{ctx});
     const all=Object.assign({},local().yards);all[device]={...y,name:t.name,exp};save({yards:all});
@@ -612,6 +684,7 @@
     QR_PREFIX, parseCode, parseTarget, creatureId,
     isCode: (t) => { const s = String(t || '').trim().toUpperCase(); return (s.startsWith(QR_PREFIX) && (!!parseCode(t) || !!parseTarget(t))) || (s.startsWith(YARD_PREFIX) && !!parseYard(t)); },
     renewRemembered, renameYard, renameComputer, refreshYards, retryRevocations, YARD_PREFIX, parseYard, yardInspect, yardClaim, yardAwait, yardGrant, yards, yardRevoke, isYard,
+    connect, parseRoomCode, roomSecret, roomSlots,
     yardCall: (method, path, body) => call(method, path, body, { timeout: 8000 }).then((r) => r.data),      // 5.5: desktop battles (eyes-yard-battle.js)
     me: () => session().then((u) => u.uid),
     inspect, pair, devices, unpair, presence, heartbeat,

@@ -50,6 +50,8 @@
   function watch() {
     clearTimeout(S.timer);
     const a = away();
+    const visit = a ? a.tid || a.device : null;
+    if (visit && visit !== S.visit) { S.visit = visit; S.deniedUntil = 0; S.announced = null; }      // 7.1: a refusal belongs to the visit that ended, never to a new one
     const want = a && !document.hidden && root.EyesFirebase && root.EyesRoam ? a.device : null;
     if (want && (S.srcFor !== want || !S.src) && !(S.deniedUntil > Date.now() && S.dev === want)) {
       S.dev = want; stream();

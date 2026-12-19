@@ -134,7 +134,7 @@
           <button type="button" class="sl-btn primary sl-launch">Launch</button>
           <button type="button" class="sl-btn sl-aim">Aim with camera</button>
         </div>
-        <div class="sl-links"><button type="button" class="sl-link sl-pairbtn">Pair a computer</button><button type="button" class="sl-link sl-yardbtn">Visit a Shared Backyard</button><button type="button" class="sl-link sl-details-main">Connection details</button></div>
+        <div class="sl-links"><button type="button" class="sl-link sl-pairbtn">Connect to computer</button><button type="button" class="sl-link sl-details-main">Connection details</button></div>
         <div class="sl-diagnostics" hidden>
           <p class="sl-report-summary" role="status"></p>
           <textarea class="sl-report-main" aria-label="Connection diagnostic report" readonly></textarea>
@@ -164,7 +164,6 @@
     root_.querySelector('.sl-launch').addEventListener('click', (e) => { e.stopPropagation(); buttonLaunch(); });
     root_.querySelector('.sl-aim').addEventListener('click', (e) => { e.stopPropagation(); aimWithCamera(); });
     root_.querySelector('.sl-pairbtn').addEventListener('click', (e) => { e.stopPropagation(); openPairing(); });
-    root_.querySelector('.sl-yardbtn').addEventListener('click', (e) => { e.stopPropagation(); openPairing(null, 'yard-intro'); });   // 5.5
     root_.querySelector('.sl-recall').addEventListener('click', (e) => { e.stopPropagation(); recall(); });
     root_.querySelector('.sl-socket').addEventListener('click', (e) => { e.stopPropagation(); recall(); });
     root_.querySelector('.sl-journal').addEventListener('click', (e) => { e.stopPropagation(); if (root.EyesJournal) EyesJournal.open('lately'); });   // 5.3
@@ -269,7 +268,7 @@
     box.replaceChildren();
     const ids = Object.keys(S.devices);
     if (!ids.length) {
-      box.append(el('p', { class: 'sl-empty', text: 'No computer paired yet. Pair one to send him exploring, or visit a friend’s Shared Backyard.' }));
+      box.append(el('p', { class: 'sl-empty', text: 'Open EYES on a computer and scan the code in its Room.' }));
       S.target = null;
     }
     if (S.target && !S.devices[S.target]) S.target = null;
@@ -281,9 +280,9 @@
       const yard = !!S.devices[id].yard;          // 5.5: a temporary Shared Backyard, never one of your own computers
       const until = yard ? new Date(Date.now() + Math.max(0, S.devices[id].exp - R().now())).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
       const chip = el('button', { type: 'button', class: 'sl-chip' + (id === S.target ? ' on' : '') + (yard ? ' sl-chip-yard' : ''), role: 'radio', 'aria-checked': String(id === S.target), 'data-state': state,
-        'aria-label': S.devices[id].name + (yard ? S.devices[id].remembered ? ', remembered shared desktop' : ', Shared Backyard until ' + until : '') },
+        'aria-label': S.devices[id].name + (yard ? S.devices[id].remembered ? ', remembered' : ', until ' + until : '') },
         el('span', { class: 'sl-dot', 'aria-hidden': 'true' }), el('span', { class: 'sl-chip-name', text: S.devices[id].name }),
-        yard ? el('span', { class: 'sl-chip-tag', text: S.devices[id].remembered ? 'remembered desktop' : 'backyard · until ' + until }) : '',
+        yard ? el('span', { class: 'sl-chip-tag', text: S.devices[id].remembered ? 'remembered' : 'until ' + until }) : '',
         el('span', { class: 'sl-chip-state', text: { ready: 'ready', online: 'awake', offline: 'not running', unknown:'could not check', checking: '…' }[state] }));
       chip.addEventListener('click', (ev) => { ev.stopPropagation(); select(id); });
       box.append(chip);
@@ -549,6 +548,7 @@
       'nack:paused': name + ' has EYES paused. Resume it there, then try again.',
       'nack:fullscreen': name + ' is in a full-screen app. Try again when it’s back on the desktop.',
       'nack:hidden': name + ' has him hidden. Show him there, then try again.',
+      'nack:full': 'All four places on ' + name + ' are taken. When someone goes home, sling again: you’re still connected.',
       'nack:already-here': 'He’s already there.',
       'nack:not-ready': name + ' couldn’t get ready. Try again.',
       timeout: name + ' didn’t answer. Is the EYES companion running there?',
@@ -657,32 +657,35 @@
     body.replaceChildren(); acts.replaceChildren();
     const btn = (label, cls, fn) => { const b = el('button', { type: 'button', class: 'sl-btn ' + (cls || ''), text: label }); b.addEventListener('click', (e) => { e.stopPropagation(); fn(); }); acts.append(b); return b; };
     let focus = null;
-    S.el.querySelector('.sl-pair .sl-eyebrow').textContent = /^yard/.test(step) || (data && data.yard) ? 'Shared Backyard' : 'Pair a computer';
+    S.el.querySelector('.sl-pair .sl-eyebrow').textContent = 'Connect to computer';
     if (/^yard/.test(step)) { focus = yardStep(step, data, body, btn); if (focus && S.api && S.api.keyboard()) setTimeout(() => focus.focus({ preventScroll: true }), 30); return; }
-    if (step === 'intro') {
-      body.append(el('p', { text: 'On the computer, start the EYES companion and choose “Pair with phone”. It shows a code.' }));
-      const ids = Object.keys(S.devices).filter(id => !S.devices[id].yard);
-      if (ids.length) {
-        const list = el('div', { class: 'sl-known', role: 'list', 'aria-label': 'Paired computers' });
-        for (const id of ids) {
-          const forget = el('button', { type: 'button', class: 'sl-link', 'aria-label': 'Manage ' + S.devices[id].name, text: 'Manage' });
-          forget.addEventListener('click', async (e) => {
-            e.stopPropagation();
-            pairStep('computer-manage', {id,name:S.devices[id].name});
-          });
-          list.append(el('div', { class: 'sl-known-row', role: 'listitem' }, el('span', { text: S.devices[id].name }), forget));
+    if (step === 'joining') {
+      body.append(el('p', { text: data ? 'Joining “' + data.name + '”…' : 'Finding that room…' }));
+      btn('Cancel', '', () => { if (S.pairAbort) S.pairAbort.abort(); backToMain(); });
+    } else if (step === 'intro') {
+      body.append(el('p', { text: 'Open EYES on the computer. Scan the big code in its Room, or type the short one under it.' }));
+      const rows = Object.entries(S.devices);
+      if (rows.length) {
+        const list = el('div', { class: 'sl-known', role: 'list', 'aria-label': 'Your computers' });
+        for (const [id, d] of rows) {
+          const manage = el('button', { type: 'button', class: 'sl-link', 'aria-label': 'Manage ' + d.name, text: 'Manage' });
+          manage.addEventListener('click', (e) => { e.stopPropagation(); pairStep(d.yard ? (d.remembered ? 'yard-manage' : 'yard-forget') : 'computer-manage', { id, name: d.name }); });
+          list.append(el('div', { class: 'sl-known-row', role: 'listitem' }, el('span', { text: d.name + (d.yard && !d.remembered ? ' · temporary' : '') }), manage));
         }
         body.append(list);
       }
-      if (root.EyesAbility && EyesAbility.order().includes('vision')) focus = btn('Scan with Vision', 'primary', () => aimWithCamera(true));
+      if (Object.keys(R().cached().revoking || {}).length) body.append(el('p', { class: 'sl-small', text: 'A connection removal is saved on this phone. It retries when Slingshot reconnects.' }));
+      const p = roomPrefs(), opt = (label, key) => { const l = el('label', { class: 'sl-opt' }), c = el('input', { type: 'checkbox' }); c.checked = p[key] !== false; c.addEventListener('change', () => setRoomPref(key, c.checked)); l.append(c, el('span', { text: label })); return l; };
+      body.append(opt('Other Eyes there may play-spar with mine', 'spar'), opt('I may be invited to battles there', 'battle'));
+      if (root.EyesAbility && EyesAbility.order().includes('vision')) focus = btn('Scan the code', 'primary', () => aimWithCamera(true));
       const t = btn('Type the code', focus ? '' : 'primary', () => pairStep('type'));
       focus = focus || t;
       btn('Back', '', backToMain);
     } else if (step === 'computer-manage' || step === 'computer-forget') {
       focus = connectionStep(step,data,body,btn,false);
     } else if (step === 'type') {
-      const input = el('input', { type: 'text', class: 'sl-input', inputmode: 'text', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', 'aria-label': 'Pairing code', placeholder: 'xxxx xxxx xxxx …' });
-      body.append(el('p', { text: 'Type the code shown under the QR on the computer (spaces don’t matter).' }), input);
+      const input = el('input', { type: 'text', class: 'sl-input', inputmode: 'text', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', 'aria-label': 'Room code', placeholder: 'XXXX XXXX' });
+      body.append(el('p', { text: 'Type the short code under the QR on the computer. Spaces and capitals don’t matter.' }), input);
       const go_ = () => handleCode(input.value);
       input.addEventListener('keydown', (e) => { if (e.key === 'Enter') go_(); });
       btn('Continue', 'primary', go_);
@@ -719,7 +722,7 @@
   // ---------------------------------------------------------------- 5.5 Shared Backyard: asking to visit
   function connectionStep(step, data, body, btn, yard) {
     const view = S.pairView, active = () => S.state === 'PAIRING' && S.pairView === view;
-    const back = () => pairStep(yard ? 'yard-intro' : 'intro');
+    const back = () => pairStep('intro');
     if (step.endsWith('forget')) {
       body.append(el('p',{text:'Forget “'+data.name+'”?' }),el('p',{class:'sl-small',text:'Call him home first if he is there. His identity and memories stay with him. Visiting again requires a new invitation and approval.'}));
       btn('Forget connection','primary',async () => {
@@ -820,7 +823,34 @@
       pairStep('error', e.code === 'offline' ? connectionText(e) : e.message || 'That didn’t work.');
     }
   }
+  function pairStep0(text) { if (S.state === 'SLING_OPEN') go('PAIRING', 'code'); pairStep('error', text); }
+  // 7.1: one scan (or the short code) -> connected and aimed. Whoever is first, second or fourth gets exactly this.
+  async function join(text) {
+    if (S.state === 'SLING_OPEN') go('PAIRING', 'code');
+    if (S.state !== 'PAIRING' || S.joining) return;
+    S.joining = true;
+    const abort = S.pairAbort = new AbortController();
+    pairStep('joining');
+    const prefs = Object.assign({ remember: !!root.EYES_SHARED_WORLD_CLOUD_READY }, roomPrefs());
+    try {
+      const c = await R().connect(text, prefs, abort.signal, (stage, info) => { if (S.state === 'PAIRING' && !abort.signal.aborted) pairStep('joining', info); });
+      if (S.state !== 'PAIRING' || abort.signal.aborted) return;
+      S.devices = withYards(Object.assign({}, S.devices, c.own ? { [c.device]: { name: c.name } } : {}));
+      S.target = c.device;
+      go('SLING_OPEN', 'connected');
+      await refreshDevices();
+      if (S.state === 'SLING_OPEN') { if (S.devices[c.device]) select(c.device); say('Connected to ' + c.name + ' · Sling to join'); }
+      buzz([10, 40, 10]);
+    } catch (e) {
+      if (e.code === 'cancelled' || S.state !== 'PAIRING' || abort.signal.aborted) return;
+      pairStep('error', e.code === 'offline' ? connectionText(e) : e.message || 'That didn’t work. Scan the code again.');
+    } finally { S.joining = false; }
+  }
+  const ROOM_PREFS = 'eyes.room.prefs.v1';
+  function roomPrefs() { try { return Object.assign({ spar: true, battle: true }, JSON.parse(localStorage.getItem(ROOM_PREFS) || '{}')); } catch (e) { return { spar: true, battle: true }; } }
+  function setRoomPref(key, on) { const p = roomPrefs(); p[key] = on; try { localStorage.setItem(ROOM_PREFS, JSON.stringify(p)); } catch (e) {} }
   async function handleCode(text) {
+    if (R().connect && (R().parseYard(text) || R().parseRoomCode(text))) return join(text);
     if (R().parseYard && R().parseYard(text)) {                      // 5.5: a Shared Backyard invitation
       if (S.state === 'SLING_OPEN') go('PAIRING', 'code');
       pairStep('yard-waiting', { name: '…' });
@@ -837,7 +867,7 @@
       if (S.state === 'PAIRING') go('SLING_OPEN', 'aim');
       await refreshDevices();
       if (S.devices[target]) { select(target); say('Aimed at ' + S.devices[target].name + '.'); }
-      else say('That computer isn’t paired with this phone. Pair it first.', true);
+      else pairStep0('That code only aims at a computer you already know. On the computer, open the Room and scan the big code there: it connects and aims in one go.');
       return;
     }
     if (S.state === 'SLING_OPEN') go('PAIRING', 'code');

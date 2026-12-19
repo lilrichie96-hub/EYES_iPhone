@@ -37,12 +37,19 @@
     rotl: 'M4 5v5h5M4.6 10A8 8 0 1112 20', rotr: 'M20 5v5h-5M19.4 10A8 8 0 1012 20', shutter: 'M3 7h4l2-3h6l2 3h4v13H3zM12 9a4 4 0 100 8 4 4 0 000-8', pose: 'M12 3a4 4 0 100 8 4 4 0 000-8M5 21q7-12 14 0', border: 'M4 4h16v16H4zM8 8h8v8H8z',
     spin: 'M12 4a8 8 0 108 8M20 4v6h-6', cuddle: 'M12 20C2 13 5 5 9 5q2 0 3 3 1-3 3-3c4 0 7 8-3 15z', skip: 'M5 5l7 7-7 7M13 5l7 7-7 7',
     pause: 'M8 5v14M16 5v14', inventory: 'M5 9h14l-1 11H6zM9 9q0-6 6-5 1 1 0 5', decorate: 'M4 20l1-5L16 4l4 4L9 19zM14 6l4 4', photo: 'M3 7h4l2-3h6l2 3h4v13H3zM12 9a4 4 0 100 8 4 4 0 000-8', go_home: 'M3 12l9-8 9 8M6 10v10h12V10', dismiss: 'M6 6l12 12M18 6L6 18',
+    // 7.1: what the big button does right now. Drawn from the same strokes as the sign over the toy (play_paint.py)
+    'do:kick': 'M20.6 9a4.6 4.6 0 11-9.2 0 4.6 4.6 0 019.2 0M3 19l6-4M4 13l4-1.5M9 21l3-4', 'do:grab': 'M5 11c0 11 14 11 14 0M5 11V6M19 11V6M12 3v10M9 10l3 3 3-3', 'do:drop': 'M5 11c0 11 14 11 14 0M5 11V6M19 11V6M12 3v10M9 10l3 3 3-3',
+    'do:ride': 'M4 20l5-5M8 12c3-7 8-9 13-9 0 5-2 10-9 13zM17.1 8.5a1.6 1.6 0 11-3.2 0 1.6 1.6 0 013.2 0', 'do:boost': 'M4 20l5-5M8 12c3-7 8-9 13-9 0 5-2 10-9 13zM17.1 8.5a1.6 1.6 0 11-3.2 0 1.6 1.6 0 013.2 0', 'do:off': 'M12 3v11M7 10l5 5 5-5M4 20h16',
+    'do:throw': 'M4 18q4-12 15-11M15 3l5 4-4 5M4 18l1 3', 'do:bat': 'M4 20L14 10M21 7a4 4 0 11-8 0 4 4 0 018 0M3 12l4-3', 'do:cast': 'M4 20l9-9M17 2v8M13 6h8M20 13v4M18 15h4', 'do:spell': 'M4 20l9-9M17 2v8M13 6h8M20 13v4M18 15h4',
+    'do:lens': 'M20 12a8 8 0 11-16 0 8 8 0 0116 0M7.5 11c.5-3 2.5-4 4.5-4', 'do:call': 'M5 10v4M9 7v10M13 4v16M17 8v8M21 11v2', 'do:ball': 'M12 4a8 8 0 100 16 8 8 0 000-16M12 8v8M8 12h8',
+    toys: 'M4 10h16v10H4zM4 10q0-5 8-5t8 5M10 13h4v3h-4z', let: 'M3 12q9-10 18 0-9 10-18 0M12 9.5a2.5 2.5 0 100 5 2.5 2.5 0 000-5',
     glare: 'M3 12q9-10 18 0-9 10-18 0M12 9v6M9 12h6', blink: 'M3 11q9 8 18 0M6 15l-2 3M12 16v4M18 15l2 3', charge: 'M13 2L5 14h6l-1 8 9-13h-6z', beam: 'M3 12h18M6 8h12M6 16h12'
   };
   const NAME = {
     hop: 'Hop', sling: 'Sling', sling_cancel: 'Cancel', interact: 'Use', chirp: 'Chirp', brake: 'Brake', cam_recenter: 'Centre', frame: 'Frame',
     attack: 'Strike', special: 'Special', guard: 'Guard', dodge: 'Dodge', lock: 'Lock on', ok: 'Choose', back: 'Back', up: 'Up', down: 'Down', left: 'Left', right: 'Right',
     tabl: 'Previous tab', tabr: 'Next tab', place: 'Place', store: 'Put away', undo: 'Undo', rotl: 'Turn left', rotr: 'Turn right', shutter: 'Photo', pose: 'Pose', border: 'Border',
+    action: 'Play', toys: 'Toys', let: 'Let play', 'toy:rocket': 'Pocket rocket', 'toy:spell': 'Spell catch',
     spin: 'Twirl', cuddle: 'Cuddle', skip: 'Skip', pause: 'Menu', inventory: 'Bag', decorate: 'Decorate', photo: 'Camera', go_home: 'Sanctuary',
     'go:iris': 'Behind the Iris', 'go:party': 'Eyes Party', 'go:duel': 'Eye Contact', 'go:desk': 'Back to the desktop', tidy: 'Tidy up',
     'mv:glare': 'Glare', 'mv:blink': 'Blink', 'mv:charge': 'Focus', 'mv:special': 'Special', 'mv:beam': 'Dream Beam', again: 'Rematch',
@@ -51,7 +58,7 @@
     'toy:chime': 'Chime', 'toy:seed': 'Light seed', 'toy:nest': 'Nest',
     'live:rocket': 'Rocket race', 'live:sword': 'Sword practice', 'live:duel': 'Magic duel', 'live:bubbles': 'Bubble ride', 'live:show': 'Playful portal', 'live:celebrate': 'Celebrate', 'live:invite': 'Invite everyone', 'live:visitor': 'Surprise visitor'
   };
-  const EMO = { 'toy:ball': '◉', 'toy:bubble': '◌', 'toy:treasure': '✦', 'toy:portal': '◈', 'toy:songstone': '♪', 'toy:marble': '●', 'toy:top': '✺', 'toy:quill': '✎', 'toy:trinket': '✶', 'toy:mushroom': '⌂', 'toy:crystal': '✧', 'toy:block': '▣',
+  const EMO = { 'toy:ball': '◉', 'toy:rocket': '➚', 'toy:spell': '✧', 'toy:bubble': '◌', 'toy:treasure': '✦', 'toy:portal': '◈', 'toy:songstone': '♪', 'toy:marble': '●', 'toy:top': '✺', 'toy:quill': '✎', 'toy:trinket': '✶', 'toy:mushroom': '⌂', 'toy:crystal': '✧', 'toy:block': '▣',
     'toy:ring': '◎', 'toy:chime': '♧', 'toy:seed': '✦', 'toy:nest': '◡', 'live:rocket': '➚', 'live:sword': '⚔', 'live:duel': '✧', 'live:bubbles': '◯', 'live:show': '◎', 'live:celebrate': '♫', 'live:invite': '☺', 'live:visitor': '✺' };
   // Frame accents: FRAMES.md / frame_catalog.gd (accent, trim). Subtle: the creature stays itself, wearing something.
   const FRAMES = { vanguard: [[140, 204, 255], [245, 191, 92]], titan: [[255, 148, 107], [242, 171, 77]], wisp: [[230, 158, 255], [250, 209, 148]], strider: [[115, 242, 217], [245, 184, 89]] };
@@ -64,6 +71,10 @@
     port: { A: ['R', .17, .24, .115], B: ['R', .41, .16, .098], C: ['R', .17, .5, .084], D: ['R', .4, .4, .076], E: ['R', .17, .72, .07], F: ['R', .38, .62, .066], H: ['R', .58, .6, .06], G: ['L', .24, .53, .066],
             up: ['L', .24, .44, .075], down: ['L', .24, .14, .075], left: ['L', .09, .29, .075], right: ['L', .39, .29, .075] }
   };
+  // 7.1 playing on the desktop: one big button that always means the thing in front of you, under the thumb at rest
+  SLOT.landPlay = { A: ['R', .22, .26, .15], B: ['R', .53, .17, .098], C: ['R', .52, .41, .086], D: ['R', .2, .57, .078], E: ['R', .2, .77, .066], F: ['R', .42, .66, .06], G: ['R', .76, .14, .06] };
+  SLOT.portPlay = { A: ['R', .21, .26, .145], B: ['R', .5, .13, .088], C: ['R', .5, .41, .076], D: ['R', .16, .53, .076], E: ['R', .16, .73, .068], F: ['R', .38, .63, .058], G: ['R', .6, .63, .058] };
+  const PLAY = { action: 'A', hop: 'B', interact: 'C', chirp: 'D', toys: 'E', spin: 'F', cuddle: 'G' };
   const ASSIGN = {                    // form -> lens id -> slot
     companion: { hop: 'A', chirp: 'B', cuddle: 'C', spin: 'D' },
     adventure: { hop: 'A', sling: 'B', interact: 'C', chirp: 'D', brake: 'E', frame: 'F', cam_recenter: 'H' },
@@ -73,9 +84,9 @@
     photo: { shutter: 'A', back: 'B', pose: 'C', border: 'D', brake: 'E' },
     scene: { skip: 'A' }, wait: {}, duel: {}
   };
-  const HOLDS = new Set(['hop', 'sling', 'brake', 'guard', 'attack', 'up', 'down', 'left', 'right']);
+  const HOLDS = new Set(['action', 'interact', 'hop', 'sling', 'brake', 'guard', 'attack', 'up', 'down', 'left', 'right']);
   const LOOKERS = new Set(['hop', 'sling', 'attack', 'special', 'interact', 'guard', 'brake', 'dodge']);  // drag from these also looks
-  const FEEL = { tap: 8, hop: 9, sling: 6, launch: 30, attack: 12, special: [8, 20, 18], guard: 10, dodge: [6, 14, 6], form: [8, 34, 10], frame: [14, 40, 14, 40, 34], hit: 12, hurt: [30, 22, 44], parry: [6, 12, 34],
+  const FEEL = { tap: 8, action: 10, interact: 8, hop: 9, sling: 6, launch: 30, attack: 12, special: [8, 20, 18], guard: 10, dodge: [6, 14, 6], form: [8, 34, 10], frame: [14, 40, 14, 40, 34], hit: 12, hurt: [30, 22, 44], parry: [6, 12, 34],
     ko: [40, 30, 40, 30, 80], arrive: [10, 50, 20], pop: 10, purr: [5, 24, 5, 24, 5, 24, 5, 24, 5], lost: [20, 60, 20], land: 16, find: [8, 30, 8, 30, 16], aim: 4 };
 
   const prefs = Object.assign({ sound: true, haptics: true, look: 1, calm: false }, (() => { try { return JSON.parse(localStorage.getItem(PREF)) || {}; } catch (e) { return {}; } })());
@@ -122,6 +133,9 @@
       if (S.sid === sid && !S.live) begin();
     } catch (e) { if (S.sid === sid) { S.answered = null; } }
   }
+  /** Who is holding this: what this controller can draw, and the Frame this Eye wears (earned in Behind the Iris, kept here). */
+  let helloAt = 0;
+  const hello = () => (helloAt = Date.now(), { t: 'hello', iris: 1, play: 1, inv: 1, rm: calm(), fr: (root.EyesFrames && EyesFrames.worn()) || '' });
   function begin() {
     S.live = true; S.lost = false; S.lastOk = Date.now(); S.fails = 0;
     reset();
@@ -133,7 +147,7 @@
     openUi(first || S.open || !!S.between);
     endBetween();
     if (!S.ctx) apply({ form: 'wait', btn: [], acts: [], line: 'Finding ' + name() + '…' });
-    message({ t: 'hello', iris: 1, rm: calm() });
+    message(hello());
     loop();
   }
   /** The link closed. If that is one step of a journey (to Eyes Party and back), keep the creature awake meanwhile. */
@@ -173,7 +187,7 @@
   /** Everything lets go at once. `silent`: the link is gone, there is nobody to tell. */
   function release(silent) {
     for (const p of [...pointers.keys()]) dropPointer(p, true);
-    const had = !neutral();
+    const had = !neutral(); S.drawer = false;
     S.move = [0, 0];
     for (const id of [...S.held]) { S.held.delete(id); if (!silent) event(id, false); }
     if (S.ui) for (const L of lenses.values()) L.el.classList.remove('held');
@@ -235,6 +249,7 @@
     if (c.act === 'iris' && Array.isArray(c.fr) && root.EyesFrames) { const fresh = EyesFrames.learn(c.fr, 'behind-the-iris'); if (fresh.length && root.EyesSocial && EyesSocial.caption) EyesSocial.caption(fresh.map((id) => EyesFrames.INFO[id].name).join(' and ') + (fresh.length > 1 ? ' are' : ' is') + ' yours in Eye Contact too'); }
     S.ctx = Object.assign({ btn: [], acts: [], mv: false, cam: false, line: '', place: '', lab: {}, acc: '' }, c, { form });
     if (c.eye) S.eye = c.eye;
+    if (c.hi && Date.now() - helloAt > 400) message(hello());      // ours was lost or overtaken on the way
     if (c.st) meters(c.st);
     if (!S.ui) return;
     const morph = !old || old.form !== form || old.acc !== S.ctx.acc;
@@ -277,6 +292,7 @@
     U.gates = el('div', 'ir-gates');
     U.tray = el('div', 'ir-tray');
     U.duel = el('div', 'ir-duel'); U.duel.hidden = true;
+    U.inv = el('section', 'ir-inv'); U.inv.hidden = true; U.inv.setAttribute('role', 'region'); U.inv.setAttribute('aria-live', 'polite');
     const bar = U.bar = el('div', 'ir-bar');
     U.min = button('ir-chip ir-min', 'Put the controller aside', '⌄', () => openUi(false));
     U.who = el('div', 'ir-who'); U.name = el('b', '', name()); U.place = el('span', ''); U.who.append(U.name, U.place);
@@ -285,7 +301,7 @@
     U.esc = button('ir-chip ir-esc', 'Ways out and settings', '', () => sheet(U.sheet.hidden)); U.esc.append(glyph('M12 4a8 8 0 100 16 8 8 0 000-16M12 9a3 3 0 100 6 3 3 0 000-6'));
     bar.append(U.min, U.who, U.net, U.acts, U.esc);
     U.sheet = el('div', 'ir-sheet'); U.sheet.hidden = true; U.sheet.setAttribute('role', 'dialog'); U.sheet.setAttribute('aria-label', 'Ways out and settings');
-    r.append(U.canvas, U.field, U.gates, U.tray, U.duel, U.line, U.keys, bar, U.sheet);
+    r.append(U.canvas, U.field, U.gates, U.tray, U.duel, U.line, U.keys, U.inv, bar, U.sheet);
     U.pill = button('ir-pill', 'Open the Iris Controller', '', () => openUi(true)); U.pill.hidden = true;
     U.pillEye = el('canvas', ''); U.pillEye.width = U.pillEye.height = 72; U.pillText = el('span', '', ''); U.pill.append(U.pillEye, U.pillText);
     document.body.append(r, U.pill);
@@ -327,10 +343,17 @@
     r.dataset.orient = ui3.port ? 'port' : 'land';
     arrange();
   }
+  const plays = (c) => !!c && c.form === 'companion' && c.btn.includes('action');
+  /** The toy wheel. While it is open the Eye waits for your choice, however long you take. */
+  function drawer(on) {
+    on = !!on && plays(S.ctx); if (on === !!S.drawer) return; S.drawer = on;
+    if (on) S.held.add('toys'); else S.held.delete('toys');
+    event('toys', on); if (S.ui) { const L = lenses.get('E'); if (L && L.id === 'toys') { L.el.classList.toggle('held', on); L.el.setAttribute('aria-expanded', String(on)); } arrange(); }
+  }
   /** Put every lens where this form wants it. Lenses are slots: one that changes meaning blinks shut and opens anew. */
   function arrange() {
     const U = S.ui, c = S.ctx; if (!U || !c) return;
-    const table = SLOT[ui3.port ? 'port' : 'land'], map = ASSIGN[c.form] || {}, k = Math.min(ui3.sm, 620), [st, sr, sb, sl] = ui3.safe || [0, 0, 0, 0];
+    const playing = plays(c), table = SLOT[(ui3.port ? 'port' : 'land') + (playing ? 'Play' : '')], map = playing ? PLAY : ASSIGN[c.form] || {}, k = Math.min(ui3.sm, 620), [st, sr, sb, sl] = ui3.safe || [0, 0, 0, 0];
     const want = new Map();
     for (const id of c.btn) if (map[id]) want.set(map[id], id);
     if (ui3.aiming && c.form === 'adventure') want.set('C', 'sling_cancel');
@@ -354,7 +377,9 @@
     U.name.textContent = name();
     if (U.line.textContent !== (c.line || '')) U.line.textContent = c.line || '';
     U.pillText.textContent = c.form === 'companion' ? 'Play with ' + name() : c.form === 'duel' ? 'Back to the battle' : 'Back to the adventure';
-    chips(); gates(); tray(); drawDuel(); net();
+    if (S.drawer && !playing) { S.drawer = false; S.held.delete('toys'); }
+    U.root.classList.toggle('ir-play', playing); U.root.classList.toggle('ir-drawer', !!S.drawer);
+    chips(); gates(); tray(); drawDuel(); invite(); net();
     ui3.accent = FRAMES[c.acc] || null;
     U.root.dataset.acc = c.form === 'frame' ? c.acc || '' : '';
     wake();
@@ -365,20 +390,21 @@
     b.append(el('i', 'ir-ring'), el('i', 'ir-lid up'), el('i', 'ir-lid lo'), L.label);
     b.addEventListener('pointerdown', (e) => lensDown(e, L)); b.addEventListener('pointermove', moved); b.addEventListener('pointerup', lifted); b.addEventListener('pointercancel', lifted); b.addEventListener('lostpointercapture', lifted);
     // keyboards and switch access press with a click that no pointer preceded
-    b.addEventListener('click', (e) => { if (e.detail === 0 && L.id) { press(L, true); setTimeout(() => press(L, false), 60); } });
+    b.addEventListener('click', (e) => { if (e.detail === 0 && L.id && performance.now() - (L.touched || -1e9) > 900) { press(L, true); setTimeout(() => press(L, false), 60); } });
     S.ui.keys.append(b);
     return L;
   }
   function wear(L, id) {
     const lab = (S.ctx.lab && S.ctx.lab[id]) || NAME[id] || id;
-    if (L.id === id && L.lab === lab) return;
+    const ico = (S.ctx.ico && S.ctx.ico[id] && G['do:' + S.ctx.ico[id]]) || G[id] || G.ok;
+    if (L.id === id && L.lab === lab && L.ico === ico) return;
     const same = L.id === id;
     if (L.id && !same && S.held.has(L.id)) { S.held.delete(L.id); event(L.id, false); L.el.classList.remove('held'); }
-    L.id = id; L.lab = lab;
+    L.id = id; L.lab = lab; L.ico = ico;
     const put = () => {
       if (L.id !== id) return;
       if (L.svg) L.svg.remove();
-      L.svg = glyph(G[id] || G.ok); L.el.insertBefore(L.svg, L.label); L.label.textContent = L.lab; L.el.setAttribute('aria-label', L.lab); L.el.dataset.id = id;      // L.lab: the newest label, even if it changed mid-blink
+      L.svg = glyph(L.ico); L.el.insertBefore(L.svg, L.label); L.label.textContent = L.lab; L.el.setAttribute('aria-label', L.lab); L.el.dataset.id = id;      // L.lab: the newest label, even if it changed mid-blink
     };
     if (L.fresh || same || calm()) { L.fresh = false; put(); if (!calm()) { L.el.classList.add('born'); setTimeout(() => L.el.classList.remove('born'), 420); } return; }
     L.el.classList.add('blink'); setTimeout(put, 110); setTimeout(() => L.el.classList.remove('blink'), 170);
@@ -428,12 +454,14 @@
   }
   function lensDown(e, L) {
     if (!L.id || !S.open) return;
+    L.touched = performance.now();
     grab(e); const [x, y] = at(e);
     pointers.set(e.pointerId, { kind: 'lens', L, x, y });
     press(L, true);
   }
   function press(L, down) {
     const id = L.id; if (!id) return;
+    if (id === 'toys') { if (down) { feel('tap'); tone('tap'); drawer(!S.drawer); } return; }
     if (down) {
       L.el.classList.add('held'); S.held.add(id); event(id, true); feel(id in FEEL ? id : 'tap'); tone(id);
       if (id === 'sling') aim(true); if (id === 'hop') ui3.react.bounce = 1; if (id === 'frame') ui3.react.wide = 1;
@@ -444,7 +472,7 @@
     }
     wake();
   }
-  function lifted(e) { dropPointer(e.pointerId, e.type === 'pointercancel' || e.type === 'lostpointercapture'); }
+  function lifted(e) { const q = pointers.get(e.pointerId); if (q && q.L) q.L.touched = performance.now(); dropPointer(e.pointerId, e.type === 'pointercancel' || e.type === 'lostpointercapture'); }
   function dropPointer(id, cut) {
     const p = pointers.get(id); if (!p) return; pointers.delete(id);
     if (p.kind === 'stick') { S.move = [0, 0]; ui3.stick = null; poke(); }
@@ -460,7 +488,7 @@
   function tap(id) { event('@' + id, true); feel('tap'); tone('tap'); }
 
   // ---------------------------------------------------------------- small doors: chips, gates, the tray
-  const TOP = ['pause', 'inventory', 'decorate', 'photo', 'go_home'];
+  const TOP = ['let', 'pause', 'inventory', 'decorate', 'photo', 'go_home'];
   function chips() {
     const c = S.ctx, want = TOP.filter((id) => c.acts.includes(id)), box = S.ui.acts, lab = (id) => (c.lab && c.lab[id]) || NAME[id], sig = want.map((id) => id + lab(id)).join();
     if (box.dataset.sig === sig) return; box.dataset.sig = sig; box.replaceChildren();
@@ -479,14 +507,15 @@
     const c = S.ctx, box = S.ui.tray, want = c.form === 'companion' ? c.acts.filter((id) => /^(toy|live):/.test(id) || id === 'tidy') : [], sig = want.join();
     box.hidden = !want.length; if (box.dataset.sig === sig) return; box.dataset.sig = sig; box.replaceChildren();
     const row = (title, ids) => { if (!ids.length) return; const r = el('div', 'ir-row'); r.append(el('h3', '', title)); const s = el('div', 'ir-scroll');
-      for (const id of ids) { const b = button('ir-toy', NAME[id] || id, '', () => { tap(id); b.classList.remove('popped'); void b.offsetWidth; b.classList.add('popped'); motes(8); }); b.append(el('i', '', EMO[id] || '✦'), el('span', '', NAME[id] || id)); s.append(b); } r.append(s); box.append(r); };
-    row('Play together', want.filter((x) => x.startsWith('live:')));
+      for (const id of ids) { const b = button('ir-toy', NAME[id] || id, '', () => { tap(id); if (S.drawer && id.startsWith('toy:')) setTimeout(() => drawer(false), 180); b.classList.remove('popped'); void b.offsetWidth; b.classList.add('popped'); motes(8); }); b.append(el('i', '', EMO[id] || '✦'), el('span', '', NAME[id] || id)); s.append(b); } r.append(s); box.append(r); };
     row('Toy Box', want.filter((x) => x.startsWith('toy:')).concat(want.includes('tidy') ? ['tidy'] : []));
+    row('Play together', want.filter((x) => x.startsWith('live:')));
   }
   function drawDuel() {
     const U = S.ui, c = S.ctx, on = c && c.form === 'duel', s = S.st; U.duel.hidden = !on; if (!on) { U.duel.dataset.sig = ''; return; }
-    const moves = c.acts.filter((a) => a.startsWith('mv:') || a === 'again'), sig = moves.join() + JSON.stringify(s) + c.place;
+    const moves = c.acts.filter((a) => a.startsWith('mv:') || a === 'again'), sig = moves.join() + JSON.stringify([s, c.mvs, c.duel]) + c.place;
     if (U.duel.dataset.sig === sig) return; U.duel.dataset.sig = sig; U.duel.replaceChildren();
+    if (c.mvs) return drawFight(moves);
     const side = (who, hp, ch, cls) => { const d = el('div', 'ir-side ' + cls), bar = el('div', 'ir-hp'), f = el('i'); f.style.width = clamp((hp || 0) / 90) * 100 + '%'; bar.append(f); const p = el('div', 'ir-pips'); for (let i = 0; i < 4; i++) p.append(el('i', i < (ch || 0) ? 'on' : '')); d.append(el('b', '', who), bar, p); d.setAttribute('aria-label', who + ', ' + (hp || 0) + ' light, ' + (ch || 0) + ' focus'); return d; };
     const head = el('div', 'ir-sides'); head.append(side(name(), s.hp, s.c, 'me'), side(c.place || 'Rival', s.fhp, s.fc, 'foe'));
     const say = s.over ? (s.over === 'a' ? name() + ' wins!' : s.over === 'b' ? (c.place || 'Rival') + ' wins. Good stare.' : 'A perfect draw.') : moves.length ? 'Turn ' + (s.r || 1) + ' · choose' : 'Watch them go…';
@@ -494,13 +523,71 @@
     for (const a of moves) { const b = button('ir-move', (c.lab && c.lab[a.slice(3)]) || NAME[a], '', () => { tap(a); for (const x of box.children) x.disabled = true; }); b.dataset.move = a; b.append(glyph(G[a.slice(3)] || G.rotr), el('span', '', (c.lab && c.lab[a.slice(3)]) || NAME[a])); box.append(b); }
     U.duel.append(head, el('p', 'ir-say', say), box);
   }
+  /** 7.1 · Eye Contact on the big screen: these are your private controls. The show is over there; what you choose stays here
+      until both Eyes have chosen. The computer names every move (its rules are this app's own). */
+  let pickT = 0, chose = null;
+  function drawFight(moves) {
+    const U = S.ui, c = S.ctx, s = S.st, d = c.duel || {}, foe = c.place || 'Rival', mine = name();
+    const side = (who, hp, ch, cls) => { const e = el('div', 'ir-side ' + cls), bar = el('div', 'ir-hp'), f = el('i'); f.style.width = clamp((hp || 0) / 90) * 100 + '%'; bar.append(f); const p = el('div', 'ir-pips'); for (let i = 0; i < 4; i++) p.append(el('i', i < (ch || 0) ? 'on' : '')); e.append(el('b', '', who), bar, p); e.setAttribute('aria-label', who + ', ' + (hp || 0) + ' light, ' + (ch || 0) + ' charge'); return e; };
+    const head = el('div', 'ir-sides'); head.append(side(mine, s.hp, s.c, 'me'), side(foe, s.fhp, s.fc, 'foe'));
+    const pick = s.phase === 'pick' && !d.me, key = s.r + ':' + s.phase + ':' + d.me; if (!pick) { if (s.phase !== 'pick') chose = null; } else if (U.duel.dataset.pick !== key) { pickT = Date.now(); feel('press'); } U.duel.dataset.pick = key;
+    const late = s.r >= 8 ? ' · ×1.5' : '', turn = 'Turn ' + (s.r || 1) + late;
+    const why = { home: 'Somebody was called home.', lost: 'A controller was away too long.', quiet: 'Nobody chose for a while.' }[s.why];
+    const line = s.over ? (s.over === 'a' ? mine + ' wins!' : s.over === 'b' ? foe + ' wins. Good stare.' : s.over === 'draw' ? 'A perfect draw.' : 'No winner this time.' + (why ? ' ' + why : ''))
+      : d.wait === 'ctl' ? 'Waiting for ' + foe + '’s controller…' : s.phase === 'play' ? 'Look up!' : s.phase === 'intro' || s.phase === 'ready' || s.phase === 'opening' ? 'Eye Contact · look at the big screen'
+        : d.beam ? mine + ' is waking up… ' + d.beam + ' fires this turn.' : d.me ? (chose ? chose + '. Locked in.' : 'Locked in.') + (d.them ? '' : ' Waiting for ' + foe + '…') : turn + (d.them ? ' · ' + foe + ' has chosen' : ' · choose');
+    const say = el('p', 'ir-say', d.wait === 'again' ? 'Waiting for ' + foe + ' to say yes…' : line); say.setAttribute('role', 'status');
+    U.duel.append(head, say);
+    const box = el('div', 'ir-moves ir-fight'), send = (a, l) => () => { chose = l; tap(a); for (const x of box.querySelectorAll('button')) x.disabled = true; };
+    if (s.over) {
+      if (moves.includes('again')) { const b = button('ir-door warm', 'Again', 'Again', send('again', '')); b.dataset.move = 'again'; box.append(b); }
+      box.append(button('ir-door ghost', 'Back to the desktop', 'Back to the desktop', () => tap('go:desk')));
+    } else if (pick && !d.beam) {
+      if (d.t) { const t = el('div', 'ir-time'), i = el('i'); t.setAttribute('aria-hidden', 'true'); i.style.animationDuration = d.t + 's'; i.style.animationDelay = -(Date.now() - pickT) / 1000 + 's'; t.append(i); box.append(t); }
+      if (d.worn) { const I = root.EyesFrames && EyesFrames.INFO[d.worn]; box.append(el('p', 'ir-worn', (I ? I.name : 'Your Frame') + ' · ' + s.ft + (s.ft === 1 ? ' turn left' : ' turns left'))); }
+      for (const [m, l, h, ok, id] of [...c.mvs].sort((a, b) => (b[0] === 'frame') - (a[0] === 'frame'))) {
+        const b = button('ir-move', l + ': ' + h, '', send('mv:' + m, l)); b.dataset.move = 'mv:' + m; b.disabled = !ok; if (id) b.dataset.frame = id;
+        b.append(glyph(G[m] || (m === 'frame' ? G.rotr : G.charge)), el('span', '', (m === 'frame' && ok ? 'Become ' : '') + l), el('small', '', h)); box.append(b);
+      }
+    }
+    U.duel.append(box);
+  }
+  /** Whoever asks hosts this round. The card lies over whatever you are doing and never takes the controls away. */
+  const GAME = { party: 'Eyes Party', iris: 'Behind the Iris', duel: 'Eye Contact' };
+  const IS = { host: ['★', 'hosting'], yes: ['✓', 'ready'], ask: ['…', 'asked'], no: ['–', 'not now'], late: ['–', 'later'], cpu: ['✓', 'CPU friend'] };
+  function invite() {
+    const U = S.ui, c = S.ctx, i = c.inv, box = U.inv, on = !!i && i.me !== 'out', sig = on ? JSON.stringify([i, c.acts.filter((a) => a.startsWith('inv:'))]) : '';
+    U.root.classList.toggle('ir-invited', on); U.pill.classList.toggle('call', on && (i.me === 'ask' || i.me === 'failed'));
+    if (on) U.pillText.textContent = i.me === 'ask' ? (i.by || 'Someone') + ' invites you' : i.me === 'failed' ? 'That didn’t open' : 'Your ' + GAME[i.act] + ' round';
+    box.hidden = !on; if (box.dataset.sig === sig) return;
+    const fresh = on && box.dataset.round !== i.n + i.me; box.dataset.sig = sig; box.dataset.round = on ? i.n + i.me : '';
+    box.replaceChildren(); if (!on) return;
+    box.dataset.me = i.me; box.dataset.act = i.act;
+    const can = (w) => c.acts.find((a) => a === 'inv:' + i.n + ':' + w), game = GAME[i.act] || 'a game', by = i.by || 'Someone';
+    const title = { host: 'Your round of ' + game, ask: i.act === 'iris' ? by + ' is going ' + game : by + ' wants to play ' + game, in: 'You’re in', failed: 'That didn’t work' }[i.me];
+    box.append(el('h2', '', i.me === 'host' && i.act === 'iris' ? 'Behind the Iris together' : title));
+    if (i.me !== 'failed') {
+      const who = el('ul', 'ir-ppl');
+      for (const [n, is] of i.ppl || []) { const m = IS[is] || IS.ask, li = el('li', '', n); li.dataset.is = is; const b = el('i', '', m[0]); b.setAttribute('aria-hidden', 'true'); li.prepend(b); li.append(el('span', '', is === 'cpu' && n === 'CPU friend' ? 'ready' : m[1])); who.append(li); }
+      box.append(who);
+    }
+    const say = i.line || (i.me === 'in' ? 'Waiting for ' + by + ' to start.' : i.save ? 'Your place is saved, and you come back to it afterwards.' : '');
+    if (say) box.append(el('p', '', say));
+    const row = el('div', 'ir-inv-acts'), put = (w, label, cls) => { const id = can(w); if (id) row.append(button('ir-door ' + (cls || ''), label, label, () => { tap(id); for (const b of row.children) b.disabled = true; setTimeout(() => { for (const b of row.children) b.disabled = false; }, 1500); })); };
+    for (const [w, v] of i.opt || []) if (can(w)) put(w, ({ riv: 'Against ', lvl: 'Level ', frm: 'Wearing ' }[w] || '') + v, 'opt');
+    put('go', 'Start', 'warm'); put('yes', i.save ? 'Save and go' : i.act === 'iris' ? 'Come along' : 'Join', 'warm'); put('retry', 'Try again', 'warm');
+    put('add', 'Add a CPU'); put('less', 'One CPU less'); put('no', i.me === 'in' ? 'Changed my mind' : i.save ? 'Keep exploring' : 'Not now', 'ghost'); put('home', 'Go back', 'ghost'); put('cancel', 'Call it off', 'ghost');
+    box.append(row);
+    if (fresh) { box.classList.remove('rise'); void box.offsetWidth; if (!calm()) box.classList.add('rise'); if (i.me === 'ask' || i.me === 'failed') { feel('find'); tone('find'); } }
+  }
   function sheet(on) {
     const U = S.ui, box = U.sheet; box.hidden = !on; U.root.classList.toggle('sheeted', !!on); if (!on) return;
     release(); box.replaceChildren();
     const row = (id, label, fn, cls) => { const b = button('ir-door ' + (cls || ''), label, label, () => { sheet(false); fn(); }); box.append(b); return b; };
     const c = S.ctx || { acts: [] };
-    if (c.form !== 'companion' && c.acts.includes('go:desk')) row('desk', 'Bring ' + name() + ' back to the desktop', () => tap('go:desk'));
+    if (c.form !== 'companion' && c.acts.includes('go:desk')) row('desk', c.form === 'duel' && !S.st.over ? 'Bow out of this stare' : 'Bring ' + name() + ' back to the desktop', () => tap('go:desk'));
     if (c.form !== 'companion' && c.acts.includes('go:party')) row('party', 'Go to Eyes Party', () => tap('go:party'));
+    if (c.form !== 'companion' && c.acts.includes('go:duel')) row('duel', 'Eye Contact on the big screen', () => tap('go:duel'));
     row('home', 'Call ' + name() + ' home to this phone', recall, 'warm');
     const set = el('div', 'ir-set');
     const tog = (label, k) => { const b = button('ir-tog', label, label, () => { prefs[k] = !prefs[k]; savePrefs(); b.setAttribute('aria-pressed', String(!!prefs[k])); if (k === 'calm') wake(); }); b.setAttribute('aria-pressed', String(!!prefs[k])); set.append(b); };
@@ -515,7 +602,7 @@
       if (root.EyesSlingshot && EyesSlingshot._recall) await EyesSlingshot._recall(); else await root.EyesRoam.recall(() => {}, null);
     } catch (e) {}
     if (!away()) { closeUi(); return; }
-    if (S.ui && S.live) { S.ui.line.textContent = 'He didn’t hear that. Try again in a moment.'; message({ t: 'hello', iris: 1, rm: calm() }); }
+    if (S.ui && S.live) { S.ui.line.textContent = name() + ' didn’t hear that. Try again in a moment.'; message(hello()); }
   }
   function back() {                      // Android's back: close the sheet, else leave a menu, else open the ways out
     if (!S.open || !S.ui) return false;
@@ -557,7 +644,7 @@
       release();
       if (S.live) { S.hadBye = true; const m = { v: V, t: 'bye', seq: seq() }; put(JSON.stringify(m), [], { keepalive: true }); }
       clearTimeout(S.timer); if (ac && ac.state === 'running') ac.suspend().catch(() => {});
-    } else if (S.live) { reset(); message({ t: 'hello', iris: 1, rm: calm() }); size(); loop(); wake(); }
+    } else if (S.live) { reset(); message(hello()); size(); loop(); wake(); }
   });
   root.addEventListener('blur', () => release());
   root.addEventListener('resize', () => { if (S.ui) { release(); size(); } });
@@ -581,6 +668,7 @@
     let b = 330; try { b = 250 + (root.HavenDNA.dna().seed % 11) * 22; } catch (e) {}
     const T = {
       tap: () => note(b * 2, b * 2.4, .06, 'sine', .5), hop: () => note(b, b * 2.2, .13, 'sine', .7), chirp: () => { note(b * 2, b * 3, .09, 'triangle', .8); note(b * 2.6, b * 2, .12, 'triangle', .7, .1); },
+      action: () => note(b * 1.2, b * 1.9, .1, 'triangle', .6), interact: () => note(b * 1.6, b * 1.2, .08, 'sine', .55),
       sling: () => note(b * .5, b * .8, .28, 'triangle', .6), launch: () => { note(b * .8, b * 3.4, .22, 'sawtooth', .22); note(b * 1.6, b * 4, .2, 'sine', .6); }, cancel: () => note(b, b * .6, .12, 'sine', .5),
       attack: () => note(b * 3, b * .9, .08, 'triangle', .7), special: () => { note(b, b * 2, .3, 'triangle', .6); note(b * 1.5, b * 3, .34, 'sine', .5, .05); }, guard: () => note(b * 1.2, b * 1.1, .12, 'square', .18), dodge: () => note(b * 2.4, b, .12, 'sine', .5),
       form: () => { note(b, b * 1.5, .16, 'sine', .5); note(b * 1.5, b * 2.25, .2, 'sine', .45, .09); }, frame: () => [1, 1.25, 1.5, 2].forEach((m, i) => note(b * m, b * m * 1.02, .34, i % 2 ? 'sine' : 'triangle', .5, i * .07)),
@@ -710,7 +798,7 @@
   }
 
   root.EyesIris = { dress, calm, node, isIris, expectsParty, partyBegan, partyEnded, back, isOpen: () => S.open, open: () => openUi(true),
-    state: () => ({ live: S.live, open: S.open, sid: S.sid, form: S.ctx && S.ctx.form, act: S.ctx && S.ctx.act, acc: S.ctx && S.ctx.acc, rev: S.ctx && S.ctx.rev, btn: S.ctx ? S.ctx.btn.slice() : [], acts: S.ctx ? S.ctx.acts.slice() : [], line: S.ctx && S.ctx.line, st: Object.assign({}, S.st),
-      between: S.between, move: S.move.slice(), look: S.look.slice(), held: [...S.held], pointers: pointers.size, lenses: [...lenses.values()].map((L) => ({ slot: L.slot, id: L.id, x: Math.round(L.x), y: Math.round(L.y), r: Math.round(L.r) })), home: ui3.home, forms: S.stats.forms.slice(), up: S.stats.up, dn: S.stats.dn, errors: S.stats.errors,
+    state: () => ({ live: S.live, open: S.open, sid: S.sid, form: S.ctx && S.ctx.form, act: S.ctx && S.ctx.act, acc: S.ctx && S.ctx.acc, rev: S.ctx && S.ctx.rev, btn: S.ctx ? S.ctx.btn.slice() : [], inv: (S.ctx && S.ctx.inv) || null, acts: S.ctx ? S.ctx.acts.slice() : [], line: S.ctx && S.ctx.line, st: Object.assign({}, S.st),
+      between: S.between, move: S.move.slice(), look: S.look.slice(), held: [...S.held], drawer: !!S.drawer, lab: S.ctx && S.ctx.lab, pointers: pointers.size, lenses: [...lenses.values()].map((L) => ({ slot: L.slot, id: L.id, x: Math.round(L.x), y: Math.round(L.y), r: Math.round(L.r) })), home: ui3.home, forms: S.stats.forms.slice(), up: S.stats.up, dn: S.stats.dn, errors: S.stats.errors,
       rtt: S.rtt.length ? S.rtt.slice().sort((a, b) => a - b)[S.rtt.length >> 1] : null, pill: !!(S.ui && !S.ui.pill.hidden) }) };
 })(window);

@@ -147,6 +147,16 @@ html #eyesDuel .ed-top, html[data-skin] #eyesDuel .ed-top { position: relative; 
   #eyesDuel .ed-orb { width: 48px; height: 48px; }
 }
 
+/* ---------- 7.1 a shared screen (the Companion's arena): read from the sofa, played on the phones ---------- */
+#eyesDuel.ed-table .ed-icon { visibility: hidden; }
+#eyesDuel.ed-table .ed-title h2 { font-size: clamp(16px, 2.6vh, 30px); } #eyesDuel.ed-table .ed-round { font-size: clamp(13px, 2.1vh, 24px); color: var(--dim); }
+#eyesDuel.ed-table .ed-tag { gap: .5vh; } #eyesDuel.ed-table .ed-tag b { font-size: clamp(18px, 3vh, 36px); } #eyesDuel.ed-table .ed-hp { font-size: clamp(26px, 4.6vh, 54px); } #eyesDuel.ed-table .ed-pips i { width: 1.3vh; height: 1.3vh; }
+#eyesDuel.ed-table[data-wide="1"] .ed-say { font-size: clamp(17px, 2.9vh, 34px); line-height: 1.3; width: 35vw; margin-inline: auto; text-wrap: balance; } #eyesDuel.ed-table .ed-tag[data-fr]::after { font-size: clamp(13px, 2.1vh, 24px); } #eyesDuel.ed-table .ed-banner span { font-size: clamp(36px, 7vh, 84px); }
+#eyesDuel.ed-table .ed-panel { min-height: 17vh; } #eyesDuel.ed-table .ed-timer { width: min(44vw, 720px); height: 3px; margin-bottom: 2vh; } #eyesDuel.ed-table .ed-timer[hidden] { display: none; }
+#eyesDuel .ed-seats { display: grid; grid-template-columns: 1fr 1fr; padding: 0 4vw 3vh; text-align: center; } #eyesDuel .ed-seats p { margin: 0; font-size: clamp(16px, 2.6vh, 30px); color: var(--dim); transition: color .25s; }
+#eyesDuel .ed-seats p.on { color: rgb(var(--me, 111, 193, 202)); } #eyesDuel .ed-seats p.on[data-k=b] { color: rgb(var(--them, 230, 160, 150)); } #eyesDuel .ed-seats p.on::before { content: '✓ '; }
+#eyesDuel.ed-table .ed-lead { font-size: clamp(26px, 5vh, 60px); } #eyesDuel.ed-table .ed-sub { font-size: clamp(16px, 2.6vh, 30px); } #eyesDuel.ed-table .ed-fine { font-size: clamp(14px, 2.1vh, 24px); color: var(--dim); }
+
 /* ---------- the incoming challenge card ---------- */
 #eyesDuelCall { position: fixed; left: 0; right: 0; top: calc(max(env(safe-area-inset-top, 0px), var(--native-inset-top, 0px)) + 10px); z-index: 60;
   display: flex; justify-content: center; pointer-events: none; padding: 0 12px;

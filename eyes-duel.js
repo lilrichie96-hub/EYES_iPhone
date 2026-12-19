@@ -27,6 +27,9 @@
    Sound: synthesized in code (no files), only inside a duel and as one soft chirp when a challenge arrives. On by
    default; the speaker button in the duel's header mutes it and is remembered (eyes.duel.sound). Never on the home screen.
 
+   7.1 · table(): the same duel on a shared screen (the Companion's arena). Both Eyes are played from outside, each by its
+   own phone; nothing anybody chose is shown before both have. Rules, timing, show and sound are these, not a copy.
+
    Phase 2 hooks (not built): EyesDuel.on('end', fn) gets {friend, result, rounds, mySpecial, theirSpecial};
    HOOKS.rematch / HOOKS.history are left null on purpose. */
 'use strict';
@@ -203,12 +206,13 @@
   function motionMode() {
     try { const d = root.Haven && Haven.diagnostics(); if (d && d.motion === false) return 'off'; if (d && d.gentle) return 'gentle'; } catch (e) {}
     if (document.documentElement.dataset.motion === 'off') return 'off';
+    if (document.documentElement.dataset.motion === 'gentle') return 'gentle';
     if (matchMedia('(prefers-reduced-motion: reduce)').matches) return 'gentle';
     return 'on';
   }
-  const myDna = () => (D() && D().has() ? D().dna() : null);
+  const myDna = () => (S && S.table ? S.table.dna : D() && D().has() ? D().dna() : null);
   const myWord = () => { const d = myDna(); return RULES.word(d && d.firstWord); };
-  const myName = () => { const d = myDna(); return (d && d.name) || 'Your Eye'; };
+  const myName = () => { if (S && S.table) return S.table.name; const d = myDna(); return (d && d.name) || 'Your Eye'; };
   const friendName = (f) => (f && (f.nick || (f.profile && f.profile.name))) || 'Their Eye';
   function friendDna(f) { if (!f || !f.profile || !D()) return null; try { return D().friendDNA(f.profile); } catch (e) { return null; } }
   function colorOf(dna) { try { return D().mapColor(111, 193, 202, dna); } catch (e) { return [111, 193, 202]; } }
@@ -226,7 +230,7 @@
   let timers = [];
   const later = (fn, ms) => { const id = setTimeout(() => { timers = timers.filter((x) => x !== id); fn(); }, ms); timers.push(id); return id; };
   const clearTimers = () => { timers.forEach(clearTimeout); timers = []; };
-  const send = (f, d) => (f && f.near ? (f.near.send(d), Promise.resolve(true)) : f && f.solo ? Promise.resolve(true) : F() ? F().duel(f, d) : Promise.resolve(false));
+  const send = (f, d) => (f && f.table ? Promise.resolve(true) : f && f.near ? (f.near.send(d), Promise.resolve(true)) : f && f.solo ? Promise.resolve(true) : F() ? F().duel(f, d) : Promise.resolve(false));
   const FR = () => root.EyesFrames;
   // Frames between two phones: only when both said so, and only a Frame this Eye truly owns
   const myFrame = () => (FR() ? FR().worn() : '');
@@ -404,8 +408,54 @@
   function soloThink(r) {
     const s = S, m = root.EyesSoloBrain.choose(RULES, S.state, 'b', S.solo.level, (S.seed ^ 0x5bd1e995) >>> 0, { a: S.wMine, b: S.wTheirs }, S.solo.history, S.rv);
     const h = RULES.hash(S.state, S.rv), quick = motionMode() === 'off' ? 0 : 500 + (RULES.mulberry(S.seed + r * 7919)() * 1500 | 0);
-    later(() => { if (S !== s || S.state.r !== r || S.their[r]) return; S.their[r] = { m, h }; if (S.phase === 'pick') Scene.theyChose(); else if (S.phase === 'wait') settle(); }, quick);
+    later(() => { if (S !== s || S.state.r !== r || S.their[r]) return; if (S.table) { choose('b', m); return; } S.their[r] = { m, h }; if (S.phase === 'pick') Scene.theyChose(); else if (S.phase === 'wait') settle(); }, quick);
   }
+
+  // ---------- a shared screen (7.1): the Companion's arena ----------
+  // o: {a, b: {name, profile, word?, frame}, seed?, level? (then b plays itself), on(event)}. Player a stands on the left.
+  function table(o) {
+    if (S || !D()) return false;
+    const dna = (p) => { try { return D().friendDNA(p); } catch (e) { return null; } }, da = dna(o.a.profile), db = dna(o.b.profile);
+    const f = { code: 'table', table: true, profile: o.b.profile, nick: o.b.name };
+    S = newSession(f, 'a', rid(10));
+    S.table = { dna: da, name: o.a.name, on: o.on || (() => {}), held: {}, hands: !!o.hands };
+    S.wMine = RULES.word(o.a.word || (da && da.firstWord)); S.wTheirs = RULES.word(o.b.word || (db && db.firstWord)); S.rv = 3;
+    S.frMine = RULES.FRAMES[o.a.frame] ? o.a.frame : ''; S.frTheirs = RULES.FRAMES[o.b.frame] ? o.b.frame : '';
+    S.state = RULES.start(S.frMine, S.frTheirs); S.seed = o.seed != null ? o.seed >>> 0 : RULES.seedOf(S.sdMine, rid(10));
+    if (o.level) S.solo = { level: o.level, opts: null, history: [] };
+    Sfx.unlock(); Scene.open(); begin(); tell('intro');
+    return true;
+  }
+  const TABLE_IDLE_MS = 180000;
+  const tell = (t, x) => { if (S && S.table) try { S.table.on(Object.assign({ t, r: S.state.r, phase: S.phase, state: S.state }, x)); } catch (e) { console.error(e); } };
+  const chosen = (k) => !!(k === 'a' ? S.mine[S.state.r] : S.their[S.state.r]);
+  function choose(k, m, how) {
+    if (!S || !S.table || S.phase !== 'pick' || (k !== 'a' && k !== 'b') || chosen(k)) return false;
+    const r = S.state.r, mv = m === 'frame' ? (RULES.canFrame(S.state, k) ? 'frame' : '') : RULES.legal(S.state[k], m);
+    if (!mv || (mv !== m && mv !== 'beam')) return false;                       // a tap on something that isn't offered
+    if (k === 'a') S.mine[r] = mv; else S.their[r] = { m: mv, h: RULES.hash(S.state, S.rv) };
+    if (k === 'a' && S.solo) S.solo.history.push(mv);
+    Scene.chose(k, how); tell('chosen', { k, how: how || 'tap' });
+    if (chosen('a') && chosen('b')) { clearTimeout(S.pickT); S.phase = 'wait'; settle(); }
+    return true;
+  }
+  // the same clock as between two phones. A phone that lost its connection is waited for, never played for
+  function clock() {
+    clearTimeout(S.pickT); const r = S.state.r, ms = (motionMode() === 'gentle' ? PICK_S + 3 : PICK_S) * 1000;
+    if (S.solo) { S.pickT = later(() => { if (S && S.phase === 'pick' && S.state.r === r) end(null, 'quiet'); }, TABLE_IDLE_MS); return 0; }
+    S.pickT = later(() => { if (S && S.phase === 'pick' && S.state.r === r) for (const k of ['a', 'b']) if (S && !S.table.held[k]) choose(k, 'blink', 'timeout'); }, ms);
+    return ms;
+  }
+  function hold(k, on) {
+    if (!S || !S.table || !!S.table.held[k] === !!on) return;
+    const s = S, mark = on ? {} : null; S.table.held[k] = mark;
+    if (on) later(() => { if (S === s && s.table.held[k] === mark && s.phase !== 'over') end(null, 'lost'); }, QUIET_MS);
+    else if (S.phase === 'pick' && !chosen(k)) Scene.timer(clock());
+    Scene.chose(k);
+  }
+  /** Somebody leaves: 'bow' gives the other the win, anything else (called home) has no winner. */
+  function leaveTable(k, why) { if (!S || !S.table || S.phase === 'over') return; S.table.left = k; if (why === 'bow') end(k === 'a' ? 'b' : 'a', 'bow'); else end(null, why || 'home'); }
+  function clearTable() { if (S && S.table) { S.phase = 'over'; finish(null); } }
 
   // ---------- the match ----------
   // a Frame move is legal only when the rules say so; everything else goes through RULES.legal
@@ -418,6 +468,12 @@
     if (!S) return;
     S.phase = 'pick';
     const r = S.state.r;
+    if (S.table) {
+      Scene.pick(r); const ms = clock(); Scene.timer(ms); tell('pick', { ms, a: options('a'), b: options('b') });
+      if (S.solo) soloThink(r);
+      for (const k of ['a', 'b']) if (RULES.legal(S.state[k], 'glare') === 'beam' && !(k === 'b' && S.solo)) later(() => { if (S && S.phase === 'pick' && S.state.r === r) choose(k, 'beam', 'auto'); }, motionMode() === 'off' ? 300 : 1300);
+      return;
+    }
     Scene.pick(r);
     if (S.solo) soloThink(r);
     const forced = RULES.legal(meSt(), 'glare') === 'beam';
@@ -425,7 +481,23 @@
     if (S.solo) return;                          // nobody is waiting: take your time
     S.pickT = later(() => { if (S && S.phase === 'pick' && S.state.r === r) lock('blink', 'timeout'); }, (motionMode() === 'gentle' ? PICK_S + 3 : PICK_S) * 1000);
   }
+  /** What one side may choose now, in its own words: [move, label, hint, allowed]. The same list on a phone and for a controller. */
+  function options(k) {
+    const st = S.state[k], w = k === S.role ? S.wMine : S.wTheirs, id = k === S.role ? S.frMine : S.frTheirs, arch = RULES.ARCH[w];
+    if (RULES.legal(st, 'glare') === 'beam') return { forced: RULES.SPECIAL[w], moves: [], frame: null, worn: '' };
+    const fr = st.fr && FR() ? st.fr : '', fi = fr ? FR().INFO[fr] : null, sp = fr ? RULES.FRAMES[fr].sp : null, cost = RULES.costOf(st), can = st.c >= cost;
+    const moves = [
+      fi ? ['glare', ...fi.glare, true] : ['glare', 'Glare', 'a sharp look', true],
+      fi ? ['blink', ...fi.blink, true] : ['blink', 'Blink', 'guard · +1 charge', true],
+      fi ? ['charge', ...fi.charge, true] : ['charge', 'Charge', 'gather · +2 charge', true],
+      ['special', sp ? sp.n : RULES.SPECIAL[w], can ? (sp ? sp.hint : RULES.HINT[arch]) : `needs ${cost} charge`, can]
+    ];
+    const mineF = S.rv >= 3 && id && FR() ? FR().INFO[id] : null, ready = S.rv >= 3 && RULES.canFrame(S.state, k);
+    const why = st.c < RULES.FRAME_COST ? `needs ${RULES.FRAME_COST} charge` : `from turn ${RULES.FRAME_FROM}, or when your light runs low`;
+    return { forced: '', moves, worn: fr, frame: mineF && !fr && !st.fu ? [id, mineF.name, ready ? 'takes this turn and 2 charge' : why, ready] : null };
+  }
   function lock(m, how) {
+    if (S && S.table) { if (S.table.hands) choose('a', m, how); return; }
     if (!S || S.phase !== 'pick') return;
     clearTimeout(S.pickT);
     const r = S.state.r, mv = legalMine(m);
@@ -454,7 +526,7 @@
     const ma = S.role === 'a' ? S.mine[r] : theirs.m, mb = S.role === 'a' ? theirs.m : S.mine[r];
     const wa = S.role === 'a' ? S.wMine : S.wTheirs, wb = S.role === 'a' ? S.wTheirs : S.wMine;
     const out = RULES.resolve(S.state, ma, mb, S.seed, wa, wb, S.rv);
-    S.phase = 'play';
+    S.phase = 'play'; tell('play');
     const before = S.state; S.state = out.state;
     Scene.play(out, before, () => {
       if (!S || S.phase !== 'play') return;
@@ -484,6 +556,7 @@
     const res = winner === 'draw' ? 'draw' : winner == null ? 'none' : winner === S.role ? 'win' : 'loss';
     S.result = { res, why };
     Scene.over(res, why);
+    if (S.table) { tell('over', { winner: winner || 'none', why, left: S.table.left || '' }); return; }      // the Companion remembers it, once
     if (S.solo || S.near) { try { if (root.EyesFeel && (res === 'win' || res === 'draw')) EyesFeel.report('battle-' + res, { rounds: S.state.r }); } catch (e) {} return; }   // practice: no records, no friendship, no memories
     emit('end', { friend: S.f, result: res, why, rounds: S.state.r, mySpecial: RULES.SPECIAL[S.wMine], theirSpecial: RULES.SPECIAL[S.wTheirs] });
     // 5.0: a real result (not a dropped connection) lingers in the Living Eye afterwards
@@ -508,7 +581,7 @@
     if (call && Date.now() > call.until) hideCall();
     if (!S) return;
     Scene.wake();
-    if (away > 25000 && !S.solo) {
+    if (away > 25000 && !S.solo && !S.table) {
       if (S.phase === 'asking') { send(S.f, { o: 'cancel', id: S.id }); Scene.askTimeout(); }
       else if (['intro', 'pick', 'wait', 'play'].includes(S.phase)) { send(S.f, { o: 'bye', id: S.id }); end(null, 'away'); }
     }
@@ -520,7 +593,7 @@
   // ======================================================================================
   const Sfx = (() => {
     const KEY = 'eyes.duel.sound';
-    let ac = null, master = null, noiseBuf = null, on = true;
+    let ac = null, master = null, noiseBuf = null, on = true, gain = 0.42;
     try { on = localStorage.getItem(KEY) !== 'off'; } catch (e) {}
     const played = [];                                   // for tests
     function ensure() {
@@ -529,7 +602,7 @@
         if (!ac) {
           const AC = root.AudioContext || root.webkitAudioContext; if (!AC) return null;
           ac = new AC();
-          master = ac.createGain(); master.gain.value = 0.42;
+          master = ac.createGain(); master.gain.value = gain;
           const comp = ac.createDynamicsCompressor(); master.connect(comp).connect(ac.destination);
           noiseBuf = ac.createBuffer(1, ac.sampleRate, ac.sampleRate);
           const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
@@ -632,7 +705,8 @@
     }
     function set(v) { on = !!v; try { localStorage.setItem(KEY, on ? 'on' : 'off'); } catch (e) {} if (on) ensure(); else if (ac) { try { ac.suspend(); } catch (e) {} } }
     function sleep() { if (ac && ac.state === 'running') { try { ac.suspend(); } catch (e) {} } }
-    return { play, unlock, set, sleep, isOn: () => on, _played: played };
+    function level(k) { gain = 0.42 * clamp(k); if (master) master.gain.value = gain; }                  // a shared room's own volume
+    return { play, unlock, set, level, sleep, isOn: () => on, _played: played };
   })();
 
   // ======================================================================================
@@ -715,7 +789,7 @@
       motion = motionMode(); lite = quality();
       el = document.createElement('section');
       el.id = 'eyesDuel'; el.className = 'ed'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true'); el.setAttribute('aria-label', 'Eye Duel');
-      el.dataset.motion = motion; el.dataset.q = lite ? 'lite' : 'full';
+      el.dataset.motion = motion; el.dataset.q = lite ? 'lite' : 'full'; if (S.table) el.classList.add('ed-table');
       el.innerHTML = `<div class="ed-world"><canvas class="ed-sky" aria-hidden="true"></canvas><div class="ed-light" aria-hidden="true"></div><canvas class="ed-under" aria-hidden="true"></canvas><div class="ed-stage"></div><canvas class="ed-fx" aria-hidden="true"></canvas></div>
         <div class="ed-ui">
           <header class="ed-top"><button type="button" class="ed-icon ed-x" aria-label="Bow out"><span aria-hidden="true">×</span></button>
@@ -804,10 +878,10 @@
       const top = (el.querySelector('.ed-top').getBoundingClientRect().bottom || 64) + 8;
       const pr = el.querySelector('.ed-panel').getBoundingClientRect();
       const bottom = Math.min(H - 8, (pr.top || H * 0.72) - (W > H ? 20 : 44));
-      const h = Math.max(160, bottom - top), wide = W / h > 1.05;
+      const h = Math.max(160, bottom - top), wide = W / h > 1.05, most = S && S.table ? 640 : 300, tw = S && S.table ? 180 : 80;
       let s;
       if (wide) {
-        s = Math.min(W * 0.3, h * 0.62, 300);
+        s = Math.min(W * 0.3, h * 0.62, most);
         place(me, W * 0.28, top + h * 0.52, s * 0.96); place(them, W * 0.72, top + h * 0.48, s);
       } else {
         s = Math.min(W * 0.48, h * 0.46, 300);
@@ -817,8 +891,8 @@
       el.dataset.wide = wide ? '1' : '';
       const tT = el.querySelector('.ed-tag-them'), tM = el.querySelector('.ed-tag-me');
       if (wide) {
-        tT.style.left = (them.x - 80) + 'px'; tT.style.top = (them.y + them.s * 0.52) + 'px'; tT.style.width = '160px'; tT.style.textAlign = 'center';
-        tM.style.left = (me.x - 80) + 'px'; tM.style.top = (me.y + me.s * 0.52) + 'px'; tM.style.width = '160px'; tM.style.textAlign = 'center';
+        tT.style.left = (them.x - tw) + 'px'; tT.style.top = (them.y + them.s * 0.52) + 'px'; tT.style.width = tw * 2 + 'px'; tT.style.textAlign = 'center';
+        tM.style.left = (me.x - tw) + 'px'; tM.style.top = (me.y + me.s * 0.52) + 'px'; tM.style.width = tw * 2 + 'px'; tM.style.textAlign = 'center';
       } else {
         const wT = Math.max(96, them.x - them.s * 0.5 - 18);
         tT.style.left = '14px'; tT.style.width = (wT - 14) + 'px'; tT.style.top = (them.y - 24) + 'px'; tT.style.textAlign = 'right';
@@ -1022,24 +1096,15 @@
         }
       }
       tags();
-      const st = meSt(), forced = RULES.legal(st, 'glare') === 'beam';
-      const w = S.wMine, arch = RULES.ARCH[w];
-      if (forced) {
-        panel().innerHTML = `<div class="ed-ask"><p class="ed-lead">${esc(myName())} is waking up…</p><p class="ed-sub">${esc(RULES.SPECIAL[w])} fires this turn.</p></div>`;
+      if (S.table && !S.table.hands) { panel().innerHTML = '<div class="ed-timer" aria-hidden="true"><i></i></div><div class="ed-seats"><p data-k="a"></p><p data-k="b"></p></div>'; chose('a'); chose('b'); relaxAll(); return; }
+      const st = meSt(), w = S.wMine, arch = RULES.ARCH[w], O = options(S.role);
+      if (O.forced) {
+        panel().innerHTML = `<div class="ed-ask"><p class="ed-lead">${esc(myName())} is waking up…</p><p class="ed-sub">${esc(O.forced)} fires this turn.</p></div>`;
         return;
       }
-      const fr = st.fr && FR() ? st.fr : '', fi = fr ? FR().INFO[fr] : null, sp = fr ? RULES.FRAMES[fr].sp : null;
-      const cost = RULES.costOf(st), can = st.c >= cost;
-      const moves = [
-        fi ? ['glare', ...fi.glare] : ['glare', 'Glare', 'a sharp look'],
-        fi ? ['blink', ...fi.blink] : ['blink', 'Blink', 'guard · +1 charge'],
-        fi ? ['charge', ...fi.charge] : ['charge', 'Charge', 'gather · +2 charge'],
-        ['special', sp ? sp.n : RULES.SPECIAL[w], can ? (sp ? sp.hint : RULES.HINT[arch]) : `needs ${cost} charge`]
-      ];
-      const ready = S.rv >= 3 && RULES.canFrame(S.state, S.role), mineF = S.rv >= 3 && S.frMine && FR() ? FR().INFO[S.frMine] : null;
-      const why = st.c < RULES.FRAME_COST ? `needs ${RULES.FRAME_COST} charge` : `from turn ${RULES.FRAME_FROM}, or when your light runs low`;
-      const summon = !mineF ? '' : fr ? `<p class="ed-worn">${esc(fi.name)} · ${st.ft} ${st.ft === 1 ? 'turn' : 'turns'} left</p>` : st.fu ? '' :
-        `<button type="button" class="ed-summon ed-f-${S.frMine}${ready ? ' on' : ''}" data-m="frame"${ready ? '' : ' disabled'}><i aria-hidden="true"></i><b>${ready ? 'Become ' : ''}${esc(mineF.name)}</b><small>${ready ? 'takes this turn and 2 charge' : esc(why)}</small></button>`;
+      const moves = O.moves, can = O.moves[3][3], fi = O.worn ? FR().INFO[O.worn] : null, [fid, fname, fwhy, ready] = O.frame || [];
+      const summon = O.worn ? `<p class="ed-worn">${esc(fi.name)} · ${st.ft} ${st.ft === 1 ? 'turn' : 'turns'} left</p>` : !O.frame ? '' :
+        `<button type="button" class="ed-summon ed-f-${fid}${ready ? ' on' : ''}" data-m="frame"${ready ? '' : ' disabled'}><i aria-hidden="true"></i><b>${ready ? 'Become ' : ''}${esc(fname)}</b><small>${esc(fwhy)}</small></button>`;
       el.querySelector('.ed-ui').dataset.solo = S.solo ? '1' : '';
       panel().innerHTML = summon + `<div class="ed-timer" aria-hidden="true"><i></i></div><div class="ed-moves" role="group" aria-label="Choose your move">${moves.map(([k, l, h]) =>
         `<button type="button" class="ed-move ed-m-${k}${k === 'special' ? ' ed-a-' + arch + (can ? ' ed-ready' : '') : ''}" data-m="${k}"${k === 'special' && !can ? ' disabled' : ''} aria-label="${esc(l)}: ${esc(h)}"><span class="ed-orb" aria-hidden="true"><i class="ed-g ed-g-${k === 'special' ? arch : k}"></i></span><b>${esc(l)}</b><small>${esc(h)}</small></button>`).join('')}</div>`;
@@ -1053,6 +1118,20 @@
       }, 200);
       relaxAll();
       try { const first = panel().querySelector('[data-m=glare]'); if (first && document.activeElement && el.contains(document.activeElement)) first.focus({ preventScroll: true }); } catch (e) {}
+    }
+    // a shared screen: who is still thinking, who is ready; never what they chose
+    function chose(k, how) {
+      if (!el || !S || !S.table) return;
+      const p = panel().querySelector(`[data-k=${k}]`); if (!p) return;
+      const done = chosen(k), nm = k === 'a' ? myName() : S.nmTheirs, b = k === 'a' ? me : them, beam = RULES.legal(S.state[k], 'glare') === 'beam';
+      p.className = done ? 'on' : ''; p.textContent = S.table.held[k] ? `Waiting for ${nm}’s controller…` : done ? (how === 'timeout' ? `${nm} blinked on its own` : `${nm} is ready`) : beam ? `${nm} is waking up…` : `${nm} is choosing…`;
+      if (done && how !== 'auto') { if (how !== 'timeout') Sfx.play('lock'); if (b.eye && motion !== 'off') { b.eye.pupilV += 1.2; lookAt(b, k === 'a' ? them : me, 1.4); ring(b.px, b.py, b.color, b.s * 0.45, b.s * 0.62, dur(0.5), 1.5, 0.35); } }
+      kick();
+    }
+    function timer(ms) {
+      clearInterval(pickTick); if (!el || !S) return; const bar = panel().querySelector('.ed-timer i'); if (!bar) return;
+      bar.parentNode.hidden = !ms; if (!ms) return; const t0 = Date.now();
+      pickTick = setInterval(() => { if (!el || !S || S.phase !== 'pick') return clearInterval(pickTick); const k = clamp(1 - (Date.now() - t0) / ms); bar.style.transform = `scaleX(${k.toFixed(3)})`; bar.parentNode.classList.toggle('late', k < 0.3); }, 200);
     }
     function theyChose() {
       if (!el) return;
@@ -1420,6 +1499,7 @@
     }
     function hitFx(target, attacker, e, own, dmg, last, small, clash) {
       const blockedShield = e.blocked && own.act === 'blink' && !e.pierce;
+      if (S && S.table && last) tell('land', { k: target.mine ? 'a' : 'b', dmg: e.dmg });
       const big = dmg >= 25, huge = e.act === 'beam' || e.act === 'glower';
       const P = { x: target.px + (attacker.px - target.px) * 0.18, y: target.py + (attacker.py - target.py) * 0.18 };
       Sfx.play(blockedShield ? 'absorb' : huge && big ? 'quake' : big ? 'bighit' : 'hit', target.mine ? 0 : 0.02);
@@ -1562,6 +1642,11 @@
       else if (res === 'loss') { lead = `${B} wins.`; sub = why === 'bow' ? 'You bowed out. No harm done.' : why === 'time' ? `${B} was standing taller when time ran out.` : `${A} is seeing stars. It'll pass in a second.`; }
       else if (res === 'draw') { lead = 'A draw.'; sub = 'Both Eyes saw stars at the same time.'; }
       else { lead = 'No winner this time.'; sub = why === 'desync' ? 'Your Eyes lost the thread between phones.' : why === 'lost' ? 'The connection dropped, so the duel ends here.' : why === 'away' ? 'EYES was closed for a while, so the duel ended.' : why === 'quiet' ? `${B}'s Eye stopped answering, so the duel ends without a winner.` : why === 'faded' ? 'Their challenge had already faded on their side.' : 'The duel faded.'; }
+      if (S.table) {          // everybody is watching, so it speaks of both by name
+        const won = res === 'win' ? A : B, lost = res === 'win' ? B : A, L = S.table.left;
+        if (res === 'win' || res === 'loss') { lead = `${won} wins!`; sub = why === 'bow' ? `${lost} bowed out. No harm done.` : why === 'time' ? 'Still standing taller when time ran out.' : `${lost} is seeing stars. It'll pass in a second.`; }
+        else if (res === 'none') sub = why === 'home' ? `${L === 'b' ? B : A} was called home.` : why === 'lost' ? 'A controller lost its connection, so the duel ends here.' : why === 'quiet' ? 'Nobody chose for a while, so the duel ends here.' : 'The duel ended early.';
+      }
       setRound('');
       // whatever was mid-flight settles to the truth
       sync(); [me, them].forEach((b) => { b.hidden = false; b.wx = b.wy = 0; b.vib = 0; if (b.aGoal < 1 && !b.asleep) b.aGoal = 1; if (b.scGoal !== 1) b.scGoal = 1; b.lg = null; }); tags();
@@ -1569,6 +1654,9 @@
       camHome(); light.goal = 0;
       const finale = () => {
         if (!el) return;
+        if (S && S.table) { panel().innerHTML = '<div class="ed-ask ed-end"><p class="ed-lead"></p><p class="ed-sub"></p><p class="ed-fine">Again, or back: choose on your controller.</p></div>';
+          if (S.table.hands) { const p = panel().querySelector('.ed-fine'); p.className = 'ed-row'; for (const [t, l] of [['again', 'Again'], ['back', 'Back to the desktop']]) { const b = document.createElement('button'); b.type = 'button'; b.className = 'ed-btn' + (t === 'again' ? ' ed-primary' : ''); b.textContent = l; b.onclick = () => tell(t); p.replaceChildren(...p.querySelectorAll('button'), b); } }
+          panel().querySelector('.ed-lead').textContent = lead; panel().querySelector('.ed-sub').textContent = sub; tell('settled'); return; }
         panel().innerHTML = `<div class="ed-ask ed-end"><p class="ed-lead"></p><p class="ed-sub"></p><p class="ed-fine">${S && S.near ? 'Just between the two of you. Nothing was recorded.' : S && S.solo ? 'Just practice. Nothing was recorded.' : 'Back to normal now. Nothing about either Eye changed.'}</p>
           ${S && (S.solo || (S.near && why !== 'lost')) ? '<div class="ed-row"><button type="button" class="ed-btn" data-a="done">Done</button><button type="button" class="ed-btn ed-primary" data-a="again">Again</button></div>' : `<button type="button" class="ed-btn ed-primary" data-a="done">${S && S.near ? 'Done' : 'Back to ' + esc(B)}</button>`}</div>`;
         const ag = panel().querySelector('[data-a=again]'); if (ag) ag.onclick = () => { if (S && S.near) return finish('again'); const o = S && S.solo.opts; finish(null); if (o) solo(o); };
@@ -1584,8 +1672,8 @@
       if (loseB && (why === 'bye' || why === 'bow')) { loseB.aGoal = 0.6; if (loseB.eye) loseB.eye.closeK = 0.5; }
       if (winB) later2(() => proud(winB, loseB), motion === 'off' ? 0 : dur(0.35) * 1000);
       if (res === 'none') relaxAll();
-      if (motion !== 'off' && (res === 'win' || res === 'loss')) later2(() => banner(res === 'win' ? 'Victory' : 'Defeat', res, dur(1.6) * 1000), dur(0.35) * 1000);
-      if (res === 'win') Sfx.play('win', 0.35); else if (res === 'loss') Sfx.play('lose', 0.35); else if (res === 'draw') Sfx.play('draw');
+      if (motion !== 'off' && (res === 'win' || res === 'loss')) later2(() => banner(res === 'win' || S && S.table ? 'Victory' : 'Defeat', res, dur(1.6) * 1000), dur(0.35) * 1000);
+      if (res === 'win' || res === 'loss' && S && S.table) Sfx.play('win', 0.35); else if (res === 'loss') Sfx.play('lose', 0.35); else if (res === 'draw') Sfx.play('draw');
       if ((res === 'win' || res === 'loss') && fell) Sfx.play('dizzy', 1.1);
       if (res === 'draw') Sfx.play('dizzy', 0.6);
       later2(finale, motion === 'off' ? 200 : dur(1.8) * 1000);
@@ -2330,7 +2418,7 @@
     const diag = () => ({ quality: lite ? 'lite' : 'full', why: gov.why || '', stepped: gov.stepped || '', ema: Math.round(gov.ema * 10) / 10, fx: fx.length, parts: parts.length, floats: floats.length, cam: { z: +cam.z.toFixed(3), tz: cam.tz }, dim: +light.dim.toFixed(3), gen, motion,
       shown: me && them ? { me: { hp: me.hpShown, c: me.cShown }, them: { hp: them.hpShown, c: them.cShown } } : null });
 
-    return { open, close, isOpen, wake, back, asking, askSent, askFailed, askTimeout, declined, answering, answerFailed, intro, pick, theyChose, locked, play, over, toast, diag };
+    return { open, close, isOpen, wake, back, asking, askSent, askFailed, askTimeout, declined, answering, answerFailed, intro, pick, chose, timer, theyChose, locked, play, over, toast, diag };
   })();
 
   // ======================================================================================
@@ -2380,10 +2468,10 @@
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
 
   root.EyesDuel = {
-    slot, challenge, canDuel, solo, nearby, nearGone, RULES, HOOKS,
+    slot, challenge, canDuel, solo, nearby, nearGone, table, choose, hold, leaveTable, clearTable, RULES, HOOKS,
     on(name, fn) { (listeners[name] = listeners[name] || []).push(fn); },
     isOpen: () => Scene.isOpen(),
-    sound: { isOn: () => Sfx.isOn(), set: (v) => Sfx.set(v) },
+    sound: { isOn: () => Sfx.isOn(), set: (v) => Sfx.set(v), level: (k) => Sfx.level(k) },
     _debug: { sfx: (n, d) => Sfx.play(n, d), played: () => Sfx._played.slice(), session: () => S, call: () => call, pick: (m) => lock(m, 'tap'), accept: acceptCall, decline, surrender, scene: () => Scene.diag() }
   };
 })(window);
