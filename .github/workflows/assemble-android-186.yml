@@ -1,0 +1,26 @@
+name: Verify signed EYES Android 186
+on:
+  push:
+    branches: [assemble-android-186]
+    paths: ['.github/workflows/assemble-android-186.yml']
+permissions:
+  contents: write
+jobs:
+  assemble:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - name: Join the two parts and check the signed package
+        run: |
+          set -euo pipefail
+          file=get/EYES_8.6.0_build186_SIGNED.apk
+          cat .assemble186/part0 .assemble186/part1 > "$file"
+          echo "7795586c560e4a5bed9ef6fc4d57385dfcb313082902e009b07f69ec6ea3eff9  $file" | sha256sum -c -
+          test "$(git hash-object "$file")" = df9a0ece09603f628f1753e74d61101c74a61abe
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -f "$file"
+          git rm .assemble186/part0 .assemble186/part1
+          git commit -m "Assemble verified EYES build 186 on staging only"
+          git push origin HEAD:refs/heads/assemble-android-186
