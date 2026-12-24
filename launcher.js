@@ -237,9 +237,10 @@
         core, personality, now, read, save, eyeCentre, schedule: () => schedule(),
         lowPower: () => !!(core.state.saver || core.state.battery <= 20),
         blocked() {
-          if (!visibility || document.hidden) return 'hidden';
+          if (!visibility || document.hidden || !HavenDNA.has() || !$('install').hidden || !$('welcome').hidden) return 'hidden';
           if (window.HavenAwakening && HavenAwakening.open) return 'awakening';
           if (homeHeld) return 'scene';
+          if (window.EyesGlass && EyesGlass.out) return 'glass';   // 8.0 experiment: he is through the glass
           if (panel) return 'panel';
           if (window.EyesAbility && EyesAbility.state() !== 'IDLE') return 'ability';
           if (window.EyesContact && EyesContact.isOpen && EyesContact.isOpen()) return 'contact';
@@ -368,6 +369,8 @@
         : 0,
       // 4.7.2: frames only while the Volume Iris is showing; 0 otherwise
       volFps = volumeIris ? volumeIris.fps(t, core.state.saver || core.state.battery <= 20 || pace.level > 0) : 0,
+      // 8.0 experiment: how often the world behind the glass is worth drawing; 0 in Classic
+      glassFps = window.EyesGlass ? EyesGlass.fps(t, core.state.saver || core.state.battery <= 20) : 0,
       calm =
         !pointerActive &&
         !iris.flinging() &&
@@ -379,8 +382,9 @@
         !(play && play.busy()) &&
         !abilityFps &&
         !beatFps &&
-        !volFps,
-      fps = eyeDive.active(t)
+        !volFps &&
+        glassFps <= 30,
+      ownFps = eyeDive.active(t)
         ? 60
         : abilityFps
           ? abilityFps
@@ -396,7 +400,8 @@
               ? profileFps
               : core.state.saver || core.state.battery <= 20
                 ? profileFps
-                : 45;
+                : 45,
+      fps = Math.max(ownFps, glassFps);
     // Asleep, even his dreams stay gentle on the battery.
     const rate = core.asleep && !volFps ? Math.min(fps, 15) : fps;
     // every n-th refresh, so the spacing is even at any refresh rate
@@ -441,6 +446,9 @@
   function draw(t) {
     model = core.sample(t);
     if (!ctx || !w) return;
+    // 8.0 experiment: true while he is through the glass and painted there instead of here
+    const glassBody = !!(window.EyesGlass && EyesGlass.running) && EyesGlass.step(t, { w, h, blocked: glassBlocked(), still: !core.motion, low: core.state.saver || core.state.battery <= 20 }),
+      glassOut = glassBody && EyesGlass.out;   // 8.5: glassBody: he is drawn solid, at home too. glassOut: he has left
     // 4.4.3: an ability (Vision) that owns the iris shapes the Eye here. Idle, this is null and nothing changes.
     const ab = window.EyesAbility ? EyesAbility.pose(t) : null;
     // The body grooves: a bob on the beat and a sway every two beats, shaped by Music energy.
@@ -509,6 +517,7 @@
       diveSize = Math.min(w * 0.235, 101, h * 0.125),
       dived = eyeDive.apply(model.pose, t, diveHome, diveSize);
     model.dive = eyeDive.phase;
+    if (window.EyesGlass && EyesGlass.easing) EyesGlass.carry(model.pose, diveSize);   // 8.0: called home mid-flight
     // 4.7.2: the Volume Iris shapes the body a hair (alert at high volume, settling toward silence).
     // Neutral once it has dissolved; it never touches music, ability or reaction state.
     const vol = volumeIris && !ab ? volumeIris.shape(t) : null;
@@ -594,7 +603,8 @@
     // One renderer for every eye (eye-render.js): the home screen adds its music and skin layers.
     // 5.1: Free Roam. While he is away on another device the socket is empty (ab.vacant): nothing of him is
     // painted and Slingshot draws the quiet empty socket itself. ab.reveal lets an ability form or dissolve him.
-    const drawn = ab && ab.vacant ? { gx: 0, gy: 0, irisRadius: 0, irisOpacity: 0, pupilR: 0, light: 0, size, rx, ry } : HavenRender.paintEye(ctx, {
+    const painter = glassBody ? (c, P) => EyesGlass.paint(P, c) : window.EyesGlass && EyesGlass.running ? (c, P) => EyesGlass.home(c, P) : HavenRender.paintEye;   // 8.0 experiment
+    const drawn = ab && ab.vacant ? { gx: 0, gy: 0, irisRadius: 0, irisOpacity: 0, pupilR: 0, light: 0, size, rx, ry } : painter(ctx, {
       cx, cy, size, rx, ry, pose: p, gaze: v.gaze, lids, t, music: m, reveal: ab && ab.reveal ? ab.reveal : undefined,
       pupilScale: eyePupil * (vol ? vol.pupil : 1),
       pupilAlpha: ab ? 1 - ab.lens : 1,
@@ -646,9 +656,9 @@
             barW = mix(size * 0.12, size * 0.052, m),
             barH = mix(size * 0.04, size * 0.245, m) * (1 + beatPop) * mix(0.35, 1, play) * (vol ? vol.bars : 1);
           ctx.globalAlpha = m * play * (1 - 0.5 * Math.abs(groove ? groove.skip : 0));
-          capsule(px - split - barW / 2, gy - barH / 2, barW, barH);
+          capsule(px - split - barW / 2, gy - barH / 2, barW, barH, ctx);
           ctx.fill();
-          capsule(px + split - barW / 2, gy - barH / 2, barW, barH);
+          capsule(px + split - barW / 2, gy - barH / 2, barW, barH, ctx);
           ctx.fill();
           // Paused: the two lobes melt into a soft play triangle that breathes while it waits.
           if (play < 0.999) {
@@ -683,7 +693,7 @@
             ctx.fillStyle = foldLight;
             ctx.shadowColor = color(v, 0.85, 0.2);
             ctx.shadowBlur = size * 0.018;
-            irisFold(gx + side * spread, gy, fold, side);
+            irisFold(gx + side * spread, gy, fold, side, ctx);
             ctx.fill();
             // Luminous veins grow with each petal: directions without pasted-on buttons.
             if (foldAlpha > 0.1) {
@@ -729,12 +739,12 @@
       : null;
     // 4.4 Distant Visits (eyes-visits.js): a friend's Eye that came by while you were away
     const visiting = !!(window.EyesVisits && EyesVisits.active(t));
-    if (senses) senses.paint(ctx, { t, cx, cy, size, linkActive: !!signal || visiting });
+    if (senses && !glassOut) senses.paint(ctx, { t, cx, cy, size, linkActive: !!signal || visiting });
     if (visiting) EyesVisits.paint(ctx, { t, cx, cy, size });
     if (play) { play.tick(t); play.paint(ctx, t); }
     if (signal) paintLinkEnergy(t, cx, cy, size, signal, v);
-    paintPersonality(t, cx, cy, size, v);
-    if (living) living.paint(ctx, { t, cx, cy, size, tint: (intensity, alpha) => color(v, intensity, alpha), lowPower: core.state.saver || core.state.battery <= 20 });
+    if (!glassOut) paintPersonality(t, cx, cy, size, v);
+    if (living && !glassOut) living.paint(ctx, { t, cx, cy, size, tint: (intensity, alpha) => color(v, intensity, alpha), lowPower: core.state.saver || core.state.battery <= 20 });
     // Folder connections extend the iris outward into actual touchable app nodes.
     const orbit = appManager.constellation();
     model.constellation = orbit
@@ -843,6 +853,34 @@
       $('notice').hidden = true;
       noticeHideAt = 0;
     }
+    if (window.EyesGlass && EyesGlass.running) EyesGlass.render(t);
+  }
+  // 8.0 experiment: why he should be at home right now ('' = he may be through the glass). Classic never asks.
+  function glassBlocked(arriving) {
+    if (!visibility || document.hidden || !HavenDNA.has() || !$('install').hidden || !$('welcome').hidden) return 'hidden';
+    if (!core.motion) return 'still';
+    if (window.HavenAwakening && HavenAwakening.open) return 'awakening';
+    if (homeHeld) return 'scene';
+    if (panel) return 'panel';
+    if (window.EyesAbility && EyesAbility.state() !== 'IDLE') return 'ability';
+    if (window.EyesContact && EyesContact.isOpen && EyesContact.isOpen()) return 'contact';
+    if (window.EyesHangout && EyesHangout.busy && EyesHangout.busy()) return 'hangout';
+    if (window.EyesDuel && EyesDuel.isOpen && EyesDuel.isOpen()) return 'duel';
+    if (window.EyesPlaytime && EyesPlaytime.active && EyesPlaytime.active()) return 'play';
+    if (play && play.busy()) return 'play';
+    if (core.mode === 'alert' || (core.event && ['call', 'alarm', 'timer'].includes(core.event.kind))) return 'alert';
+    if (core.mode === 'music' || core.value.music > 0.02 || !$('music').hidden) return 'music';
+    if (!arriving && eyeDive.active(now())) return 'dive';
+    if (folderOpen() || iris.reachOpen() || iris.flinging()) return 'iris';
+    if (appManager.dragActive() || core.attention.active) return 'drag';
+    if ($('home').classList.contains('music-focus')) return 'focus';
+    if (volumeIris && volumeIris.active(now())) return 'volume';
+    if (!$('notice').hidden) return 'notification';
+    if (window.EyesVisits && EyesVisits.active(now())) return 'visit';
+    if (core.activeReaction(now()) && core.reaction.name && core.reaction.name.startsWith('link-')) return 'visit';
+    if (core.asleep) return 'asleep';
+    if (!arriving && (pointerActive || iris.busy())) return 'touch';
+    return '';
   }
   // Living material, driven by the same reaction clock as the body and lids.
   // This light is *inside* the iris clip: no separate rings or icons pasted on top.
@@ -1008,24 +1046,24 @@
     }
     ctx.restore();
   }
-  function capsule(x, y, width, height) {
+  function capsule(x, y, width, height, c = ctx) {
     const r = Math.min(width, height) / 2;
-    ctx.beginPath();
-    ctx.moveTo(x + r, y);
-    ctx.lineTo(x + width - r, y);
-    ctx.quadraticCurveTo(x + width, y, x + width, y + r);
-    ctx.lineTo(x + width, y + height - r);
-    ctx.quadraticCurveTo(x + width, y + height, x + width - r, y + height);
-    ctx.lineTo(x + r, y + height);
-    ctx.quadraticCurveTo(x, y + height, x, y + height - r);
-    ctx.lineTo(x, y + r);
-    ctx.quadraticCurveTo(x, y, x + r, y);
-    ctx.closePath();
+    c.beginPath();
+    c.moveTo(x + r, y);
+    c.lineTo(x + width - r, y);
+    c.quadraticCurveTo(x + width, y, x + width, y + r);
+    c.lineTo(x + width, y + height - r);
+    c.quadraticCurveTo(x + width, y + height, x + width - r, y + height);
+    c.lineTo(x + r, y + height);
+    c.quadraticCurveTo(x, y + height, x, y + height - r);
+    c.lineTo(x, y + r);
+    c.quadraticCurveTo(x, y, x + r, y);
+    c.closePath();
   }
-  function irisFold(x, y, h, side) {
-    ctx.beginPath();
-    ctx.moveTo(x - side * h * 0.35, y - h);
-    ctx.bezierCurveTo(
+  function irisFold(x, y, h, side, c = ctx) {
+    c.beginPath();
+    c.moveTo(x - side * h * 0.35, y - h);
+    c.bezierCurveTo(
       x - side * h * 0.6,
       y - h * 0.94,
       x - side * h * 0.2,
@@ -1033,7 +1071,7 @@
       x + side * h * 0.48,
       y
     );
-    ctx.bezierCurveTo(
+    c.bezierCurveTo(
       x - side * h * 0.2,
       y + h * 0.45,
       x - side * h * 0.6,
@@ -1041,10 +1079,10 @@
       x - side * h * 0.35,
       y + h
     );
-    ctx.quadraticCurveTo(x - side * h * 0.1, y + h * 0.98, x + side * h * 0.81, y + h * 0.09);
-    ctx.quadraticCurveTo(x + side * h * 0.88, y, x + side * h * 0.81, y - h * 0.09);
-    ctx.quadraticCurveTo(x - side * h * 0.1, y - h * 0.98, x - side * h * 0.35, y - h);
-    ctx.closePath();
+    c.quadraticCurveTo(x - side * h * 0.1, y + h * 0.98, x + side * h * 0.81, y + h * 0.09);
+    c.quadraticCurveTo(x + side * h * 0.88, y, x + side * h * 0.81, y - h * 0.09);
+    c.quadraticCurveTo(x - side * h * 0.1, y - h * 0.98, x - side * h * 0.35, y - h);
+    c.closePath();
   }
   function clamp(n, a = 0, b = 1) {
     return Math.max(a, Math.min(b, n));
@@ -1424,6 +1462,7 @@
       case 'visibility':
         if (data.visible !== false) window.EyesSlingshot?.resume?.();
         visibility = data.visible;
+        if (window.EyesGlass) EyesGlass.visible(!!visibility);   // 8.0 experiment
         if (window.EyesBackyard) EyesBackyard.visibility(visibility);
         if (!visibility) {
           iris.cancel();
@@ -1666,6 +1705,7 @@
     closePanel();
     $('search').value = '';
     hideNotice(now());
+    if (window.EyesGlass) EyesGlass.summon();   // 8.0 experiment: Home calls him home
     livingEvent('welcome');
   }
   function renderDock() {
@@ -2256,7 +2296,7 @@
         // after the presses stop, let the music controls' own slider catch up with the real level
         onSettle: () => { if (core.state.media?.playing) native('readMediaVolume'); },
         blocked() {
-          if (!visibility || document.hidden) return 'hidden';
+          if (!visibility || document.hidden || !HavenDNA.has() || !$('install').hidden || !$('welcome').hidden) return 'hidden';
           if (window.HavenAwakening && HavenAwakening.open) return 'awakening';
           if (homeHeld) return 'scene';
           if (panel) return 'panel';
@@ -2299,8 +2339,9 @@
         name: () => (window.HavenDNA && HavenDNA.dna() ? HavenDNA.dna().name : 'Your Eye'),
         quiet() {
           const t = now();
-          if (!visibility || document.hidden) return 'hidden';
+          if (!visibility || document.hidden || !HavenDNA.has() || !$('install').hidden || !$('welcome').hidden) return 'hidden';
           if (homeHeld) return 'scene';
+          if (window.EyesGlass && EyesGlass.out) return 'glass';   // 8.0 experiment
           if (window.EyesAbility && EyesAbility.state() !== 'IDLE') return 'ability';
           if (panel) return 'panel';
           if (!$('notice').hidden) return 'notification';
@@ -2331,7 +2372,7 @@
         blocked() {
           // 4.6.6: no blanket iPhone block any more. Each ability says whether it can run there
           // (Eye Contact and Play can; Vision, Arcade, Pocket and Weather still say no on iPhone).
-          if (!visibility || document.hidden) return 'hidden';
+          if (!visibility || document.hidden || !HavenDNA.has() || !$('install').hidden || !$('welcome').hidden) return 'hidden';
           if (homeHeld) return 'scene';
           if (panel) return 'panel';
           if (folderOpen() || iris.reachOpen() || iris.busy() || iris.flinging()) return 'iris';
@@ -2427,5 +2468,12 @@
   }, 30000);
   native('refresh');
   schedule();
+  // 8.0 experiment: Through the Glass. In Classic this only adds its row to The Optic.
+  try {
+    if (window.EyesGlass) EyesGlass.init({
+      core, now, toast, schedule: () => schedule(), redraw: () => draw(now()), visible: () => visibility,
+      blocked: glassBlocked, diving: () => eyeDive.active(now()), undive: () => eyeDive.cancel()
+    });
+  } catch (e) { try { window.EyesGlassBoot && EyesGlassBoot.classic('start'); } catch {} }
   window.HavenSafety?.ready();
 })();
