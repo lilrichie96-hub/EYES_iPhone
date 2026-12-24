@@ -248,6 +248,7 @@
     wheel.from = wheelU(t); wheel.open = true; wheel.at = t; wheel.lastToggle = t;
     wheel.dur = !motion() ? 0 : gentle() ? 220 : 420;
     buildWheelDom();
+    if (window.EyesLivingUI) EyesLivingUI.wheelOpen();
     const h = getHost();
     if (h) h.look(satellitePoint(geo));         // he notices the satellite unfolding
     if (keyboardUsed) setTimeout(() => { if (machine.state === 'WHEEL_OPEN') { positionWheelDom(1); focusItem(0); } }, wheel.dur + 40);
@@ -259,6 +260,7 @@
     clearHold(); dropPreview();
     wheel.from = instant ? 0 : wheelU(t); wheel.open = false; wheel.at = t; wheel.lastToggle = t;
     wheel.dur = instant || !motion() ? 0 : gentle() ? 160 : 260;
+    if (window.EyesLivingUI) EyesLivingUI.wheelClose();
     go('IDLE', reason);
     if (reason !== 'select' && keyboardUsed) { const s = $('abilitySatellite'); if (s && !s.hidden) s.focus({ preventScroll: true }); }
     return true;
@@ -271,6 +273,7 @@
     wheel.from = wheelU(t); wheel.open = false; wheel.at = t; wheel.lastToggle = t;
     wheel.dur = !motion() ? 0 : gentle() ? 160 : 260;
     machine.owner = ability;
+    if (window.EyesLivingUI) EyesLivingUI.wheelClose(ability);
     if (!go(ability.entry, 'select')) { machine.owner = null; closeWheel('refused', true); return; }
     try {
       ability.activate(api(ability));
@@ -496,6 +499,7 @@
     it.held = false;
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     hold.it = it; hold.id = e.pointerId; hold.x = e.clientX; hold.y = e.clientY;
+    if (window.EyesLivingUI) EyesLivingUI.wheelTouch(it);
     hold.timer = setTimeout(() => { hold.timer = 0; if (hold.it === it && startPreview(it)) it.held = true; }, HOLD_MS);
   }
   function holdMove(e, it) {
@@ -695,10 +699,18 @@
     if (!iconCache.has(d)) { try { iconCache.set(d, new Path2D(d)); } catch { iconCache.set(d, null); } }
     return iconCache.get(d);
   }
+  // 8.6 Living Interface: the light and the abilities can be behind him. launcher.js draws those before his body.
+  let moonAt = null, behindPass = false;
+  const hasBehind = () => !!(geo && window.EyesLivingUI && ((satShown && moonAt && moonAt.z > 0) || wheelU(ms()) > 0.001));
+  function paintBehind(ctx) {
+    behindPass = true;
+    try { const u = wheelU(ms()); if (satShown && moonAt && moonAt.z > 0) paintSatellite(ctx, geo, ms(), u); if (u > 0.001) paintItems(ctx, geo, u); } finally { behindPass = false; }
+  }
   function paintSatellite(ctx, g, t, brightness) {
-    const p = satellitePoint(g);
+    const home = satellitePoint(g), L = window.EyesLivingUI ? EyesLivingUI.satellite(home) : null, p = L || home;   // 8.6: L: the light on its orbit; its button stays at home
+    moonAt = L; if (L && L.z > 0 && !behindPass) return home;
     const breath = g.motion ? 0.5 + 0.5 * Math.sin(t / 1900) : 0.5;
-    const r = 2.6 + breath * 0.5 + brightness * 1.4;
+    const r = (2.6 + breath * 0.5 + brightness * 1.4) * (L ? L.scale : 1);
     ctx.save();
     // a hair-thin filament back toward the Eye, so it reads as part of him
     const dx = g.cx - p.x, dy = g.cy - p.y, len = Math.hypot(dx, dy) || 1;
@@ -718,7 +730,7 @@
     core.addColorStop(1, g.tint(1, 0.55 + 0.3 * brightness));
     ctx.fillStyle = core; ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, TAU); ctx.fill();
     ctx.restore();
-    return p;
+    return home;
   }
   function paintWheel(ctx, g, u) {
     if (u <= 0.001 || !wheel.items.length) return;
@@ -741,11 +753,20 @@
     ctx.strokeStyle = g.tint(0.95, 0.32 * u);
     ctx.lineWidth = 1.2;
     ctx.stroke();
+    paintItems(ctx, g, u);
+    ctx.restore();
+  }
+  function paintItems(ctx, g, u) {
+    ctx.save();
+    ctx.lineCap = 'round';
     // the abilities bud from the tendril
-    for (const it of wheel.items) {
-      const local = clamp((u - 0.45) / 0.55);
+    for (let i = 0; i < wheel.items.length; i++) {
+      const real = wheel.items[i], L = window.EyesLivingUI ? EyesLivingUI.wheelItem(real, i, wheel.items.length, u, !wheel.open) : null;
+      if (!L && behindPass) continue;
+      if (L && L.z > 0 !== behindPass) continue;
+      const it = L ? { x: L.x, y: L.y, ability: real.ability } : real, local = L ? L.a : clamp((u - 0.45) / 0.55);
       if (local <= 0) continue;
-      const pop = easeOut(local), r = 19 * (0.6 + 0.4 * pop);
+      const pop = L ? local : easeOut(local), r = 19 * (L ? L.scale : 0.6 + 0.4 * pop);
       const halo = ctx.createRadialGradient(it.x, it.y, r * 0.6, it.x, it.y, r * 2);
       halo.addColorStop(0, g.tint(0.9, 0.16 * pop)); halo.addColorStop(1, g.tint(0.9, 0));
       ctx.fillStyle = halo; ctx.beginPath(); ctx.arc(it.x, it.y, r * 2, 0, TAU); ctx.fill();
@@ -760,6 +781,7 @@
         ctx.stroke(path);
         ctx.restore();
       }
+      if (L) { if (L.dim > 0.02) { ctx.fillStyle = `rgba(3,6,9,${L.dim * pop})`; ctx.beginPath(); ctx.arc(it.x, it.y, r + 1, 0, TAU); ctx.fill(); } else EyesLivingUI.wheelMark(ctx, real.ability.id, it.x, it.y, r, pop * clamp((u - 0.6) / 0.4)); }
     }
     ctx.restore();
   }
@@ -906,6 +928,7 @@
     interrupt,
     owner: () => (machine.owner ? machine.owner.id : null),
     state: () => machine.state,
+    hasBehind, paintBehind, moon: () => (satShown ? moonAt : null),   // 8.6
     // 4.8: the satellite's screen point while it is shown (the Living Eye investigates it now and then)
     satellite: () => (satShown && geo ? satellitePoint(geo) : null),
     open: openWheel,

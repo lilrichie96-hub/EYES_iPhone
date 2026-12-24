@@ -57,8 +57,12 @@ button { font: inherit; color: inherit; -webkit-tap-highlight-color: transparent
 .hh-eye.blink .hh-eye-lid { height: 100%; }
 .hh-eye.sleepy .hh-eye-lid { height: 48%; }
 .hh-eye-label { font-size: 11px; font-weight: 650; letter-spacing: 0.22em; }
-.hh-eye.look-l .hh-eye-iris { transform: translateX(-3px); }
-.hh-eye.look-r .hh-eye-iris { transform: translateX(3px); }
+.hh-eye.look-l .hh-eye-iris { transform: translateX(-4px) scaleX(0.82); }
+.hh-eye.look-r .hh-eye-iris { transform: translateX(4px) scaleX(0.82); }
+/* 8.6: solid too: round glass over the lid and the iris, with the light resting on it */
+.hh-eye::after { content: ''; position: absolute; inset: 0; border-radius: 50%; pointer-events: none;
+  background: radial-gradient(ellipse 26% 20% at 32% 26%, rgba(255, 252, 240, 0.75), transparent 100%), radial-gradient(ellipse 62% 70% at 44% 36%, transparent 45%, rgba(0, 0, 0, 0.62) 100%);
+  box-shadow: inset 0 0 3px rgba(var(--acc), 0.55); }
 
 /* ---------- controls ---------- */
 #hhDpad, .hh-btn, .hh-pill, .hh-shoulder { position: absolute; pointer-events: none; }

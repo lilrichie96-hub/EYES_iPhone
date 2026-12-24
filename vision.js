@@ -783,7 +783,7 @@
     V.torchBusy = false;
     const tb = $('visionTorch');
     if (ok) {
-      V.torch = want;
+      V.torch = want; if (window.EyesLivingUI) EyesLivingUI.torch();
       if (tb) { tb.classList.toggle('on', want); tb.setAttribute('aria-pressed', String(want)); }
       buzz(8);
     } else {

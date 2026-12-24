@@ -283,6 +283,7 @@
     else if (kind === 'place' || kind === 'release') core.releaseFollow(t, kind === 'place');
     else if (kind === 'inspect') core.watch(point?.id || 'target', x, y, t);
     else core.notice(kind, x, y, t);
+    if (window.EyesLivingUI) EyesLivingUI.drag(kind, point);   // 8.6: the weight of what is being carried
     if (!core.motion) draw(t);
     schedule();
   }
@@ -329,6 +330,7 @@
   let homeHeld = false;   // 4.1: a full-screen scene (Eye Contact) covers him; nothing to draw
   function eyeCanAnimate() {
     if (homeHeld) return false;
+    if (window.EyesLivingUI && EyesLivingUI.needs()) return true;   // 8.6: a flourish is still crossing the screen
     return (
       !panel ||
       panel === 'inbox' ||
@@ -371,6 +373,8 @@
       volFps = volumeIris ? volumeIris.fps(t, core.state.saver || core.state.battery <= 20 || pace.level > 0) : 0,
       // 8.0 experiment: how often the world behind the glass is worth drawing; 0 in Classic
       glassFps = window.EyesGlass ? EyesGlass.fps(t, core.state.saver || core.state.battery <= 20) : 0,
+      // 8.6: frames only while something of the Living Interface is moving; 0 otherwise
+      livingFps = window.EyesLivingUI ? EyesLivingUI.fps() : 0,
       calm =
         !pointerActive &&
         !iris.flinging() &&
@@ -383,6 +387,7 @@
         !abilityFps &&
         !beatFps &&
         !volFps &&
+        !livingFps &&
         glassFps <= 30,
       ownFps = eyeDive.active(t)
         ? 60
@@ -401,7 +406,7 @@
               : core.state.saver || core.state.battery <= 20
                 ? profileFps
                 : 45,
-      fps = Math.max(ownFps, glassFps);
+      fps = Math.max(ownFps, glassFps, livingFps);
     // Asleep, even his dreams stay gentle on the battery.
     const rate = core.asleep && !volFps ? Math.min(fps, 15) : fps;
     // every n-th refresh, so the spacing is even at any refresh rate
@@ -527,6 +532,16 @@
       model.pose.y += vol.dy;
     }
     model.volumeIris = vol ? { a: vol.a, level: vol.level, muted: vol.muted } : null;
+    // 8.6 Living Interface (living-ui.js): what your touch does to him this frame. null at Original: nothing changes.
+    if (window.EyesLivingUI) EyesLivingUI.volume(vol ? vol.level : null);
+    const li = window.EyesLivingUI ? EyesLivingUI.shape(t, {
+      pose: model.pose, w, h, size: diveSize, quiet: !!ab, touch: pointerActive, tint: (intensity, alpha) => color(model, intensity, alpha),
+      busy: !!glassBlocked() || glassOut
+    }) : null;
+    if (li && !ab) {
+      const gl = (n) => Math.max(-1, Math.min(1, n));
+      model.gaze = { x: gl(model.gaze.x * li.gk + li.gx), y: gl(model.gaze.y * li.gk + li.gy) };
+    }
     const v = model,
       p = v.pose,
       breathing = v.breathe,
@@ -598,17 +613,22 @@
       lids.lower *= 1 - ab.open;
       if (ab.lid) lids.upper = Math.max(lids.upper, ab.lid);   // 4.4.4: a disappointed droop
     }
+    if (li && !ab) {
+      lids.upper = Math.max(Math.min(1, lids.upper * (1 - li.lid) + li.up * (li.up > 0 ? 1 : lids.upper)), li.blink);
+      lids.lower = Math.max(lids.lower * (1 - li.lid), li.blink * 0.8);
+    }
     model.lids = lids;
     const volumeShading = iris.shading(t);
     // One renderer for every eye (eye-render.js): the home screen adds its music and skin layers.
     // 5.1: Free Roam. While he is away on another device the socket is empty (ab.vacant): nothing of him is
     // painted and Slingshot draws the quiet empty socket itself. ab.reveal lets an ability form or dissolve him.
     const painter = glassBody ? (c, P) => EyesGlass.paint(P, c) : window.EyesGlass && EyesGlass.running ? (c, P) => EyesGlass.home(c, P) : HavenRender.paintEye;   // 8.0 experiment
+    if (li) EyesLivingUI.behind(ctx, { cx, cy, rx, ry, pose: p, back: window.EyesAbility && EyesAbility.paintBehind && EyesAbility.hasBehind() ? EyesAbility.paintBehind : null });
     const drawn = ab && ab.vacant ? { gx: 0, gy: 0, irisRadius: 0, irisOpacity: 0, pupilR: 0, light: 0, size, rx, ry } : painter(ctx, {
       cx, cy, size, rx, ry, pose: p, gaze: v.gaze, lids, t, music: m, reveal: ab && ab.reveal ? ab.reveal : undefined,
-      pupilScale: eyePupil * (vol ? vol.pupil : 1),
-      pupilAlpha: ab ? 1 - ab.lens : 1,
-      light: v.light * (vol ? vol.light : 1), breathing, sleepDim: v.eye?.sleep || 0, energy: v.energy,
+      pupilScale: eyePupil * (vol ? vol.pupil : 1) * (li && !ab ? li.pupil : 1),
+      pupilAlpha: ab ? 1 - ab.lens : li ? 1 - li.open : 1,
+      light: v.light * (vol ? vol.light : 1) * (li ? li.light : 1), breathing, sleepDim: v.eye?.sleep || 0, energy: v.energy,
       color: tintNow, material, own: ownColours, motion: core.motion, lowPower,
       haloBoost: (groove?.beat || 0) * 0.6 + (groove?.drop || 0) + (vol ? vol.halo : 0),
       irisLightK: (volumeShading === null ? 1 : mix(1, 0.44 + 0.56 * volumeShading.level, volumeShading.amount)) * (vol ? vol.irisLight : 1),
@@ -616,7 +636,7 @@
         (volumeShading === null ? 1 : mix(1, 0.82 + volumeShading.level * 0.32, volumeShading.amount)) *
         (vol ? vol.irisScale : 1) *
         (ab ? mix(1, ab.iris / (0.62 * (DNA ? DNA.looks().iris : 1)), ab.k) : 1) *
-        beatBody.iris,
+        beatBody.iris * (li && !ab ? li.iris : 1),
       hooks: {
         paintBody: (c, o) => skins.paintBody(c, { ...o, motion: core.motion, lowPower }),
         paintSkinIris: (c, o) => skins.paintIris(c, { ...o, motion: core.motion, gaze: v.gaze, pose: p, music: m, lowPower }),
@@ -627,6 +647,7 @@
               ...o, pupilR: o.size * 0.17 * eyePupil, lowPower, alpha: 1 - m * 2,
               tint: (intensity, alpha) => color(v, intensity, alpha)
             });
+          if (li && !ab) EyesLivingUI.inside(c, o);
         },
         // Music filaments are painted inside the existing clipped iris, not layered above it.
         paintMusic: (c, o) => {
@@ -714,6 +735,7 @@
       }
     });
     const { gx, gy, irisOpacity } = drawn;
+    if (li) EyesLivingUI.front(ctx, { cx, cy, rx, ry, pose: p, gx, gy, t, away: glassOut || !!(ab && ab.k > 0.02), sat: window.EyesAbility && EyesAbility.moon ? EyesAbility.moon() : null, rain: !!(EyesGlass.raining && EyesGlass.raining()) });
     eyeDive.paint(ctx, t, diveHome, diveSize, (intensity, alpha) => color(v, intensity, alpha));
     if (groove && !(ab && ab.k > 0.5))
       iris.paintRings(ctx, {
@@ -1231,6 +1253,7 @@
           },
           t
         );
+        if (window.EyesLivingUI && batteryKnown) EyesLivingUI.charge(data.charging === true);   // 8.6
         if (heartbeat) {
           heartbeat.update(
             {
@@ -1464,6 +1487,7 @@
         visibility = data.visible;
         if (window.EyesGlass) EyesGlass.visible(!!visibility);   // 8.0 experiment
         if (window.EyesBackyard) EyesBackyard.visibility(visibility);
+        if (window.EyesLivingUI) { if (visibility) EyesLivingUI.returned(); else EyesLivingUI.settle(); }   // 8.6
         if (!visibility) {
           iris.cancel();
           core.releaseFollow(t, false);
@@ -1773,7 +1797,7 @@
     closePanel();
     panel = id;
     if (volumeIris) { volumeIris.reset(); volumeIris.sync(); }   // 4.7.2: Android's panel while one is open
-    if (id === 'settings') showEyeStats();
+    if (id === 'settings') { showEyeStats(); if (window.EyesLivingUI) EyesLivingUI.opticOpen(); }
     $(id).hidden = false;
     syncIrisMode();
     stopLoop();
@@ -2185,6 +2209,7 @@
     'pointerdown',
     (e) => {
       if (panel || appManager.overlayOpen() || appManager.dragActive() || (window.EYES_IOS_ABILITIES && e.target.closest?.('#eyesPlay,#eyesPlaytime'))) return;
+      if (window.EyesLivingUI && !(window.EyesAbility && EyesAbility.state() !== 'IDLE') && e.target?.closest?.('#coreHit,#music')) EyesLivingUI.press(e.clientX, e.clientY, false);
       const gesture = iris.begin(e);
       if (gesture && gesture !== 'reach') {
         touchStart = null;
@@ -2223,10 +2248,18 @@
     },
     { passive: true }
   );
-  document.addEventListener('pointermove', (e) => iris.move(e), { passive: true });
+  document.addEventListener('pointermove', (e) => {
+    iris.move(e);
+    // 8.6: his pupil opens as far as you have pulled; pull back and it closes. The swipe itself is judged below, as before.
+    if (touchStart && window.EyesLivingUI && !panel && !iris.reachOpen() && !appManager.overlayOpen() && !appManager.dragActive()) {
+      if (Math.hypot(e.clientX - touchStart.x, e.clientY - touchStart.y) > 11) EyesLivingUI.lift();
+      // iPhone has no app drawer.
+    }
+  }, { passive: true });
   document.addEventListener(
     'pointerup',
     (e) => {
+      if (window.EyesLivingUI) { EyesLivingUI.lift();  }
       if (iris.end(e)) {
         touchStart = null;
         return;
@@ -2249,6 +2282,7 @@
   );
   document.addEventListener('pointercancel', () => {
     touchStart = null;
+    if (window.EyesLivingUI) { EyesLivingUI.lift(); EyesLivingUI.pullEnd(false); }
     iris.cancel();
     draw(now());
   });
@@ -2256,6 +2290,7 @@
     if (event.target.closest('#coreHit,#irisGlint,#irisVolume,#irisReach')) event.preventDefault();
   });
   window.addEventListener('resize', () => {
+    if (window.EyesLivingUI) EyesLivingUI.settle();
     iris.cancel();
     appManager.cancelDrag();
     appManager.resizeConstellation();
@@ -2264,6 +2299,7 @@
   document.addEventListener('visibilitychange', () => {
     visibility = !document.hidden;
     if (!visibility) iris.cancel();
+    if (window.EyesLivingUI) { if (visibility) EyesLivingUI.returned(); else EyesLivingUI.settle(); }
     if (!visibility) personality.hidden();
     else personality.greet(now());
     stopLoop();
@@ -2475,5 +2511,14 @@
       blocked: glassBlocked, diving: () => eyeDive.active(now()), undive: () => eyeDive.cancel()
     });
   } catch (e) { try { window.EyesGlassBoot && EyesGlassBoot.classic('start'); } catch {} }
+  // 8.6: the Living Interface. Without it, or at Original, every earlier animation is as it was.
+  try {
+    if (window.EyesLivingUI) EyesLivingUI.init({
+      schedule: () => schedule(), motion: () => !!core.motion, gentle: () => !!core.gentle,
+      low: () => !!(core.state.saver || core.state.battery <= 20), lite: () => pace.level > 0,
+      panel: () => !!panel, mood: () => core.mood, temper: () => (window.HavenDNA && HavenDNA.dna && HavenDNA.dna() && HavenDNA.dna().T) || {},
+      quick: () => [], icons: () => []
+    });
+  } catch (e) {}
   window.HavenSafety?.ready();
 })();

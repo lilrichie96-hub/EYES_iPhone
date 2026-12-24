@@ -63,10 +63,14 @@
     if (rB < 1) ctx.globalAlpha = Math.min(1, rB * 1.4);
     const gx = gaze.x * size * 0.24 * (1 - 0.6 * m), gy = gaze.y * size * 0.23 * (1 - 0.6 * m);
     const light0 = P.light == null ? 1 : P.light;
-    const haloAmount = material.halo * clamp(light0 * (1 + breathing * 0.12) * p.glow) * (1 + (P.haloBoost || 0)) * rB;
+    const haloAmount = material.halo * clamp(light0 * (1 + breathing * 0.12) * p.glow) * (1 + (P.haloBoost || 0)) * rB * (P.haloK == null ? 1 : P.haloK);
+    // 8.6: eye-solid.js asks for the glow and the glass separately (P.part), and puts the solid body between them
+    if (P.part !== 'skin') {
     if (P.haloReach) fittedHalo(ctx, rx, ry, tint, haloAmount, P.haloReach);
     else if (E) E.paintHalo(ctx, { rx, ry, tint, amount: haloAmount });
     if (D && rR > 0) { ctx.save(); ctx.globalAlpha *= rR; D.paintHalo(ctx, { rx, ry, t, own, tint, dna }); ctx.restore(); }
+    }
+    if (P.part === 'halo') { ctx.restore(); return null; }
     ctx.beginPath(); ctx.ellipse(0, 0, rx, ry, 0, 0, TAU); ctx.clip();
     const lids = P.lids || { upper: 0, lower: 0 };
     ctx.save();

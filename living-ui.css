@@ -1,0 +1,14 @@
+/* EYES 8.6 · Living Interface. Only while html[data-living] is set; without it nothing here applies. */
+#livingFx { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 39; pointer-events: none; }
+#livingFx[hidden] { display: none; }
+html[data-living] #irisReach .iris-shortcut,
+html[data-living] #livingConstellation .constellation-node { animation: none; }
+/* the real drawer is in place and can be touched from its first frame; only its pictures are still on their way */
+html[data-living] #drawer.li-flying .app > img,
+html[data-living] #drawer.li-flying .recent-app > img { opacity: 0; }
+html[data-living] #homeDragGhost > img,
+html[data-living] #homeDragGhost > .folder-preview { filter: drop-shadow(0 13px 12px rgba(0, 0, 0, 0.55)); }
+.li-choice { display: flex; gap: 4px; flex: none; }
+.li-choice button { min-height: 44px; padding: 0 12px; border: 1px solid var(--hair, #7772); border-radius: 14px; font-size: 13px; color: var(--ash, #aab); background: transparent; }
+.li-choice button[aria-checked='true'] { color: var(--bone, #fff); border-color: rgba(var(--eye-rgb), 0.75); background: rgba(var(--eye-rgb), 0.16); }
+.setting.li-row { flex-wrap: wrap; row-gap: 10px; }

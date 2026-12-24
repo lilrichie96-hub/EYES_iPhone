@@ -131,7 +131,7 @@
     if (!on) { if (S) { const fine = true;      /* he got as far as being put away by you, so nothing froze */ if (mind) { mind.visit(W.id, S.wasted / 60); S.wasted = 0; mind.save(); } if (W.heading) { try { finishTravel(); } catch (e) { W.cancel(); } } keepPlace(); S.carry = null; Boot.closed(fine); S.last = 0; if (ac) try { ac.suspend(); } catch (e) {} } return; }
     if (S) { Boot.opened(); S.last = 0; S.input = ms(); S.lag = null; } else revive();
   }
-  function setMode(mode) { Boot.set({ mode }); if (mode === 'glass') { Boot.closed(true); restarts = []; ease_ = 0; start(); } else { Boot.classic('chosen'); stop('chosen'); } prefs = Boot.prefs(); syncRows(); if (root.EyesGlassPick) EyesGlassPick.show(); if (host) host.schedule(); }
+  function setMode(mode) { Boot.set({ mode }); if (root.EyesSolid) EyesSolid.refresh(); if (mode === 'glass') { Boot.closed(true); restarts = []; ease_ = 0; start(); } else { Boot.classic('chosen'); stop('chosen'); } prefs = Boot.prefs(); syncRows(); if (root.EyesGlassPick) EyesGlassPick.show(); if (host) host.schedule(); }
 
   // ---------------------------------------------------------------- each frame
   /** L: { w, h, dpr, blocked, still } → true while he is out there. */
@@ -161,7 +161,9 @@
       only eases to flat for the few things that still repaint him themselves, so nothing ever cuts. */
   const FLAT = new Set(['hidden', 'still', 'awakening', 'scene', 'contact', 'hangout', 'duel', 'play']), wheelOnly = () => { try { return root.EyesAbility.state() === 'WHEEL_OPEN'; } catch (e) { return false; } };
   const solidOk = (why) => prefs.solid !== false && !root.__flat && S.shown && !FLAT.has(why) && (why !== 'ability' || wheelOnly());
-  function poise(on) { S.sol = S.out ? 1 : clamp((S.sol || 0) + (on ? 1 : -1) * S.dt / 0.24); }
+  const S3 = () => !!(root.EyesSolid && EyesSolid.on());
+  function poise(on) { if (!on && !S.out && S3()) { S.sol = 0; return; }      // eye-solid.js carries him from here in the same frame, just as solid
+    if (on && S3()) { S.sol = 1; return; } S.sol = S.out ? 1 : clamp((S.sol || 0) + (on ? 1 : -1) * S.dt / 0.24); }
   /** His head follows his gaze on a soft spring: the iris gets there first, then the rest of him comes round. */
   function turnHead(P) {
     const H = S.head || (S.head = { x: 0, y: 0, vx: 0, vy: 0 }), q = (1 - 0.62 * clamp(P.music || 0)) * (S.reason === 'ability' ? 0.35 : 1), d = Math.min(S.dt || 0.016, 0.04), w = host.core.gentle ? 9 : 15, z = 0.78;
@@ -175,10 +177,10 @@
   /** Lights that touch him at home: a finger on the glass, on the side where it is, and the charger. */
   function homeLights() {
     // on the charger the light comes up from underneath him, slowly in and out
-    const on = S.out2.charging && S.sol > 0.5 && !S.out ? 1 : 0; S.feed = mix(S.feed || 0, on, 1 - Math.exp(-S.dt * 1.5)); const L = [];
+    const here = S.body || S3(), on = S.out2.charging && here && !S.out ? 1 : 0; S.feed = mix(S.feed || 0, on, 1 - Math.exp(-S.dt * 1.5)); const L = [];
     if (S.feed > 0.02) { const h = W.px(S.w / 2, S.h * 0.49, W.HOME_Z), c = S.accent || [1, 0.9, 0.7]; L.push({ x: h.x, y: h.y - 1.25, z: h.z - 0.55, r: 1.1, a: S.feed * (host.core.gentle ? 0.5 : 0.52 + 0.28 * Math.sin(ms() / 1000 * 1.9)), c: c.map((v) => 0.25 + 0.75 * v) }); }
-    const f = S.finger, up = f && f.on ? 1 : 0; S.fl = mix(S.fl || 0, up, 1 - Math.exp(-S.dt * (up ? 14 : 5))); if (S.body && f && S.fl >= 0.02) {
-    const p = W.px(f.x, f.y, W.HOME_Z - 1.15), c = S.accent || [1, 0.9, 0.7]; L.push({ x: p.x, y: p.y, z: p.z, r: 1.15, a: 0.85 * S.fl, c: c.map((v) => 0.35 + 0.65 * v) }); } return S.body && L.length ? L.concat(S.lamps || []) : S.lamps;
+    const f = S.finger, up = f && f.on ? 1 : 0; S.fl = mix(S.fl || 0, up, 1 - Math.exp(-S.dt * (up ? 14 : 5))); if (here && f && S.fl >= 0.02) {
+    const p = W.px(f.x, f.y, W.HOME_Z - 1.15), c = S.accent || [1, 0.9, 0.7]; L.push({ x: p.x, y: p.y, z: p.z, r: 1.15, a: 0.85 * S.fl, c: c.map((v) => 0.35 + 0.65 * v) }); } return here && L.length ? L.concat(S.lamps || []) : S.lamps;
   }
   function fit(w, h, dpr, size) {
     const first = !S.w, old = { w: S.w, h: S.h }; S.w = w; S.h = h; S.dpr = dpr; S.resize = false; W.resize(w, h, dpr, size, TIERS[S.tier]);
@@ -195,7 +197,7 @@
       // 8.2: out in the world he is small and brightly lit, so his own iris is drawn a little bigger there. Same DNA, same
       // shapes, same colours, and at home (a = 1) nothing is added at all, so the two still meet without a jump.
       const hz = clamp((life.B.z - 3.4) / 7), far = hz * hz * (3 - 2 * hz), HK = P.hooks || {}; g.x *= mix(1, 1.12, far); g.y *= mix(1, 0.92, far); lids.upper = Math.max(lids.upper, F.auto || 0); lids.lower = Math.max(lids.lower, (F.auto || 0) * 0.4);
-      const drawn = HavenRender.paintEye(c, Object.assign({}, P, { material: Object.assign({}, P.material, { catch: (P.material ? P.material.catch : 1) * (1 - S.sol) }), cx: 0, cy: 0, pose: { tilt: 0, sx: 1, sy: 1, glow: (P.pose.glow || 1) * mix(F.glow, 1, a), focus: P.pose.focus }, gaze: g, lids, pupilScale: P.pupilScale * mix(F.pupil, 1, a) * mix(1, 1.20, far), irisScaleK: (P.irisScaleK == null ? 1 : P.irisScaleK) * mix(1, 1.34, far), haloReach: 1.0001, hooks: far > 0.01 ? Object.assign({}, HK, { paintMaterial: (x, o) => { lift(x, o, P, far, F); if (HK.paintMaterial) HK.paintMaterial(x, o); } }) : HK }));
+      const drawn = (HavenRender.paintFlat || HavenRender.paintEye)(c, Object.assign({}, P, { material: Object.assign({}, P.material, { catch: (P.material ? P.material.catch : 1) * (1 - S.sol) }), cx: 0, cy: 0, pose: { tilt: 0, sx: 1, sy: 1, glow: (P.pose.glow || 1) * mix(F.glow, 1, a), focus: P.pose.focus }, gaze: g, lids, pupilScale: P.pupilScale * mix(F.pupil, 1, a) * mix(1, 1.20, far), irisScaleK: (P.irisScaleK == null ? 1 : P.irisScaleK) * mix(1, 1.34, far), haloReach: 1.0001, hooks: far > 0.01 ? Object.assign({}, HK, { paintMaterial: (x, o) => { lift(x, o, P, far, F); if (HK.paintMaterial) HK.paintMaterial(x, o); } }) : HK }));
       S.iris = drawn ? [drawn.gx / P.rx, drawn.gy / P.ry, drawn.irisRadius * RING / P.rx, far] : [0, 0, 0.5, far];
       const E = life.shape({ iris: S.iris, size: P.size, rx: P.rx, ry: P.ry, dx: P.cx - S.w / 2, dy: P.cy - S.h * 0.49, pose: P.pose, look: { x: hd.x * S.sol, y: hd.y * S.sol }, sol: S.out ? Math.max(S.sol, 1 - a) : S.sol, halo: (P.material ? P.material.halo : 1) * (1 + (P.haloBoost || 0)), base: S.base }); S.E = E; S.L.size = P.size;
       if (life.wink) { /* the reflection, on its own */ E.ghost *= 0.35; }
@@ -203,7 +205,7 @@
       if (a > 0.99 && drawn) { const R = E.R, ix = drawn.gx / P.rx, iy = drawn.gy / P.ry, iz = Math.sqrt(Math.max(0, 1 - ix * ix - iy * iy)); return Object.assign({}, drawn, { gx: (ix * R[0] + iy * R[1] + iz * R[2]) * P.rx, gy: (ix * R[3] + iy * R[4] + iz * R[5]) * P.ry }); }   // where his iris really is, for the buttons that live in it
     } catch (e) {
       // If only his solid body at home is the trouble, he goes back to the flat drawing in this same frame and the place stays.
-      if (S && !S.out && S.sol > 0) { S.sol = 0; S.body = false; try { console.warn('glass: solid at home: ' + (e && e.message)); } catch (x) {} Boot.note('3D at home: ' + String((e && e.message) || e).slice(0, 100)); Boot.set({ solid: false }); prefs = Boot.prefs(); syncRows(); say('Your Eye is back to its flat look at home, because 3D had trouble here. You can turn it on again in The Optic.'); return home(ctx, P); }
+      if (S && !S.out && S.sol > 0) { S.sol = 0; S.body = false; try { console.warn('glass: solid at home: ' + (e && e.message)); } catch (x) {} Boot.note('3D at home: ' + String((e && e.message) || e).slice(0, 100)); Boot.set({ solid: false }); prefs = Boot.prefs(); if (root.EyesSolid) EyesSolid.refresh(); syncRows(); say('Your Eye is back to its flat look at home, because 3D had trouble here. You can turn it on again in The Optic.'); return home(ctx, P); }
       fail(e);
     }
     return none;
@@ -219,7 +221,7 @@
     if (D && D.paintIris) for (const d of [-0.007, 0.007]) D.paintIris(x, { dna, gx: o.gx + d * o.size, gy: o.gy + d * o.size, irisRadius: r, size: o.size, t, pupilR: o.size * 0.17 * P.pupilScale * F.pupil, alpha: 0.80 * k, own: P.own !== false, tint: q, motion: P.motion !== false, lowPower: !!P.lowPower });
     x.restore();
   }
-  function home(c, P) { under(c, P); return HavenRender.paintEye(c, P); }
+  function home(c, P) { if (S3()) { if (S && S.shown && W && W.light) EyesSolid.light = W.light; let key = null; if (S && S.shown && W && W.light) try { key = W.key(W.px(P.cx, P.cy, W.HOME_Z), homeLights()); } catch (e) {} return HavenRender.paintEye(c, Object.assign({}, P, S ? { turn: turnHead(P), haloK: 0.75, key } : {})); } under(c, P); return HavenRender.paintEye(c, P); }
   /** Where he lives, while he is out. Nothing shows while you leave the screen alone. As he goes, and whenever a finger comes
       down, a pair of closed lids is there for a moment to say: this is his place, touch it and he comes. */
   function place(ctx, P, a) {
@@ -314,7 +316,7 @@
     const mode = row('Home', 'Glass is an experiment: Through the Glass. Hold the EYES wordmark for two seconds to come back to Classic.', select('glassMode', 'Home screen style', [['classic', 'Classic'], ['glass', 'Glass']], prefs.mode, setMode)); const whyNot = el('small'); whyNot.id = 'glassWhy'; whyNot.hidden = true; mode.firstChild.append(whyNot);
     const roam = row('How lively he is', 'He comes straight back when you touch his place.', select('glassRoam', 'How lively he is', [['little', 'Minimal'], ['some', 'Balanced'], ['lots', 'Alive']], prefs.roam, (v) => { Boot.set({ roam: v }); prefs = Boot.prefs(); if (life) life.later(); }));
     const scene = row('Scenery', 'Light uses less battery. Auto steps down by itself if it needs to.', select('glassScene', 'Scenery detail', [['auto', 'Auto'], ['light', 'Light']], prefs.scene, (v) => { Boot.set({ scene: v }); prefs = Boot.prefs(); if (S) { S.tier = v === 'light' ? 3 : 0; S.resize = true; } }));
-    const body = el('input'); body.type = 'checkbox'; body.id = 'glassSolid'; body.checked = prefs.solid; body.setAttribute('aria-label', '3D at home'); body.onchange = () => { Boot.set({ solid: body.checked }); prefs = Boot.prefs(); if (host) host.schedule(); }; const solidRow = row('3D at home', 'Your Eye stays the same solid Eye when it is at rest. Off: the flat drawing.', body);
+    const body = el('input'); body.type = 'checkbox'; body.id = 'glassSolid'; body.checked = prefs.solid; body.setAttribute('aria-label', '3D Eyes'); body.onchange = () => { Boot.set({ solid: body.checked }); prefs = Boot.prefs(); if (root.EyesSolid) EyesSolid.refresh(); if (host) host.schedule(); }; const solidRow = row('3D Eyes', 'Every Eye is solid: yours, your friends’, everywhere in EYES. Off: the flat drawing.', body);
     const box = el('input'); box.type = 'checkbox'; box.id = 'glassSound'; box.checked = prefs.sound; box.setAttribute('aria-label', 'Glass sounds'); box.onchange = () => { Boot.set({ sound: box.checked }); prefs = Boot.prefs(); if (box.checked) sound('tap'); };
     const snd = row('Glass sounds', 'Small taps, squeaks and bumps. Off, he keeps quiet.', box);
     const dims = root.EyesGlassPick ? EyesGlassPick.mount({ prefs: () => prefs, set: (c) => { Boot.set(c); prefs = Boot.prefs(); if (S) { S.lightAt = -1e9; S.out2.at = -1e9; } if (host) host.schedule(); }, travel, here: () => (W ? W.heading || W.id : choose()), choose, row, el, motion: () => host.core.motion }) : null;
@@ -334,6 +336,7 @@
       else if (start()) { S.hello = true; host.schedule(); } }
   }
   root.EyesGlass = {
+    raining: () => !!S && (S.drops || 0) > 0.2,
     init, travel, step, paint, under, home, render, carry, fps, stop, visible, say, setMode, get running() { return !!S; }, get out() { return !!S && S.out; }, get easing() { return !!(S ? S.carry : left); }, summon: () => (life ? life.summon() : false),
     diagnostics: () => (S ? { mode: 'glass', act: life.act, away: life.away, tier: S.tier, frames: S.frames, proven: S.proven, ask: S.ask, lag: S.lag, cost: S.cost, reason: S.reason, faults: life.faults, dim: W.id, heading: W.heading, props: things.count(), held: W.held(), drives: mind.drives, writes: mind.writes, tris: W.tris(), guard: Boot.guard(), z: life.B.z, pane: W.pane.live, prefs } : { mode: 'classic', guard: Boot.guard(), prefs: Boot.prefs() }),
     debug: { play: (n, o) => S && (life.react(n, o) || life.play(n, o)), acts: () => (life ? life.acts : []), world: () => W, life: () => life, state: () => S, mind: () => mind, things: () => things, fail }

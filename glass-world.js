@@ -569,9 +569,11 @@ void main(){
       if (lines.n) { gl.blendFunc(gl.ONE, gl.ONE); gl.useProgram(P.line.p); f2(P.line, 'uView', view); flush(lines, gl.TRIANGLES); }
       gl.disable(gl.BLEND); beams.length = 0; cards.length = 0; strings.length = 0;
     }
+    /** What the lamps, neon and fire of a place add to him, and from which side. */
+    function keyOn(E, lamps) { let kc = [0, 0, 0], kx = 0, ky = 0; for (const l of lamps) { const x = l.x - E.x, y = l.y - E.y, z = l.z - E.z, q = Math.hypot(x, y, z) || 1, a = (l.a == null ? 1 : l.a) / (1 + Math.pow(q / l.r, 2) * 1.6); kc = kc.map((v, i) => v + l.c[i] * a); kx += x / q * a; ky -= y / q * a; } const kn = Math.hypot(kx, ky) || 1; return { kc, kx, ky, kn }; }
     function eye(E, d, acc, ghost, W2, H2, lamps) {
       const e = P.eye, L = d.light; gl.useProgram(e.p); gl.bindVertexArray(empty); bind(0, d.skyT); bind(2, eyeTex);
-      let kc = [0, 0, 0], kx = 0, ky = 0; for (const l of lamps) { const x = l.x - E.x, y = l.y - E.y, z = l.z - E.z, q = Math.hypot(x, y, z) || 1, a = (l.a == null ? 1 : l.a) / (1 + Math.pow(q / l.r, 2) * 1.6); kc = kc.map((v, i) => v + l.c[i] * a); kx += x / q * a; ky -= y / q * a; } const kn = Math.hypot(kx, ky) || 1;
+      const { kc, kx, ky, kn } = keyOn(E, lamps);
       i1(e, 'uTex', 2); i1(e, 'uSky', 0); f2(e, 'uRes', [W2, H2]); f2(e, 'uView', [V.w, V.h]); f2(e, 'uAt', ghost ? [E.sx + E.gx, E.sy + E.gy] : [E.sx, E.sy]); f2(e, 'uRad', ghost ? [-E.rx * 1.06, E.ry * 1.06] : [E.rx, E.ry]); f1(e, 'uZ', E.z - 0.55 - pan.z * (1 - (E.lock || 0))); f1(e, 'uReach', E.far > 0.01 ? 4.5 : 2.42);
       f4(e, 'uM', E.m); gl.uniformMatrix3fv(e.u.uR, false, E.R); f3(e, 'uBase', E.base); f3(e, 'uSun', L.sun); f3(e, 'uAcc', acc); f3(e, 'uMid', L.mid); f1(e, 'uSolid', E.solid); f1(e, 'uCut', E.cut); f1(e, 'uHalo', ghost ? 0 : E.halo); f1(e, 'uFog', clamp(1 - Math.exp(-Math.max(E.z - pan.z - 3, 0) * d.def.density * 0.76)) * E.solid); f1(e, 'uFar', ghost ? 0 : E.far); f1(e, 'uGhost', ghost ? 1 : 0); f1(e, 'uAlpha', ghost ? E.ghost : E.alpha); f1(e, 'uT', T % 100); f1(e, 'uSide', E.side || 0);
       f3(e, 'uKeyC', kc.map((v) => v * E.solid)); f2(e, 'uKeyD', [kx / kn, ky / kn]); f4(e, 'uFx', E.fx || NO4); f4(e, 'uIris', E.iris || [0, 0, 0.5, 0]); f3(e, 'uFxC', E.fxc || acc); f1(e, 'uWater', (d.def.water || 0) * E.solid); f1(e, 'uPass', 0); gl.depthMask(false); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
@@ -587,7 +589,7 @@ void main(){
     function dispose(lose) { try { for (const k in own) { for (const x of own[k]) gl[KILL[k]](x); own[k].clear(); } eyeCanvas.width = eyeCanvas.height = 1; if (slate.c) slate.c.width = slate.c.height = 1; if (lose) { const x = gl.getExtension('WEBGL_lose_context'); if (x) x.loseContext(); } } catch (e) {} here = next = null; }
     const W = {
       D, HOME_Z, SPAN, TEX, V, cam, pan, film, pane, ripples, sparks, props, cards, strings, cracks, gate, slate, eyeCanvas, eyeCtx, gl, at, px, screen, stand, floor, ground, half, tall, bob, resize, advance, render, burst, readyNow, dispose, prepare, prepared, openHole, swap, cancel,
-      get spots() { return here.spots; }, get dim() { return here.life; }, get def() { return here.def; }, get id() { return here ? here.id : ''; }, get heading() { return next ? next.id : ''; }, get light() { return here.light; },
+      get spots() { return here.spots; }, get dim() { return here.life; }, get def() { return here.def; }, get id() { return here ? here.id : ''; }, get heading() { return next ? next.id : ''; }, get light() { return here.light; }, key(E, more) { const k = keyOn(E, (here.life.lamps ? here.life.lamps() : []).concat(more || []).slice(0, 4)); return { c: k.kc, d: [k.kx / k.kn, k.ky / k.kn] }; },
       begin(def) { here = load(def); return here; }, track, marks, settle() { marks.length = 0; ends.clear(); if (here.life.settle) here.life.settle(track); },
       ripple(x, y, amp = 1, dur = 1.5) { ripples.push({ x, y, age: 0, amp, dur }); if (ripples.length > 6) ripples.shift(); },
       crack(x, y, size) { if (cracks.length > 1) cracks.shift(); const c = crack(x, y, size, rnd); cracks.push(c); return c; }, beam(x0, y0, x1, y1, a, w = 5, c) { beams.push({ x0, y0, x1, y1, a, w, c }); },
@@ -597,5 +599,5 @@ void main(){
     };
     return W;
   }
-  root.EyesGlassWorld = { create: createWorld, light, day, createPane, rng, clamp, mix, ease, SHAPES };
+  root.EyesGlassWorld = { create: createWorld, light, day, createPane, rng, clamp, mix, ease, SHAPES, HEAD, EYE_F };
 })(typeof window === 'undefined' ? globalThis : window);

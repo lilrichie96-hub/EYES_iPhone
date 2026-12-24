@@ -5,13 +5,13 @@ window.EYES_SITE = {
   // Android download. Paste the URL of the verified, signed APK here.
   // Use a versioned APK path; keep prior APK paths available for existing bookmarks.
   // While this is empty, the Android buttons jump to the install section and say the download is being prepared.
-  apkUrl: 'https://lilrichie96-hub.github.io/EYES_iPhone/get/EYES_7.1.0_build157_SIGNED.apk',
-  apkVersion: '7.1.0 (build 157)',
-  apkSha256: '1783c9b45717e04452b2fc8f758e2e8faf513369fb84fb1dfa10fff8f5b24c36',            // optional: shown under the download button when filled in
+  apkUrl: 'https://lilrichie96-hub.github.io/EYES_iPhone/get/EYES_8.6.0_build186_SIGNED.apk',
+  apkVersion: '8.6.0 (build 186)',
+  apkSha256: '7795586c560e4a5bed9ef6fc4d57385dfcb313082902e009b07f69ec6ea3eff9',            // optional: shown under the download button when filled in
 
   // The EYES iPhone app (the repository root, NOT this /get/ page).
   iphoneUrl: 'https://lilrichie96-hub.github.io/EYES_iPhone/',
-  iphoneVersion: '7.0.0',
+  iphoneVersion: '8.6.0',
 
   // Problem reports. Leave empty to hide the line.
   supportEmail: 'lilrichie96@gmail.com',
