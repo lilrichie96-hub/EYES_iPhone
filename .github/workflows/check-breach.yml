@@ -1,0 +1,33 @@
+name: BREACH iPhone smoke test
+on:
+  push:
+    branches: [ios-191-smoke]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: |
+          python3 -m http.server 8119 --bind 127.0.0.1 >/tmp/log 2>&1 &
+          npm install --prefix /tmp/test playwright-core@1.56.1 --ignore-scripts
+          node <<'JS'
+          const {chromium,devices}=require('/tmp/test/node_modules/playwright-core');
+          (async()=>{
+          const b=await chromium.launch({channel:'chrome',args:['--enable-unsafe-swiftshader']});
+          const t=await b.newPage({...devices['iPhone 13'],serviceWorkers:'block'});
+          t.on('pageerror',e=>console.log('ERROR',e.message));
+          await t.addInitScript(()=>{Object.defineProperty(navigator,'standalone',{value:true});localStorage.setItem('haven.dna.v1',JSON.stringify({v:1,seed:1442855,name:'Haven',born:1780000000000}));});
+          await t.goto('http://127.0.0.1:8119/');await t.waitForTimeout(1500);
+          console.log(await t.evaluate(()=>[typeof EyesBreach,typeof EyesBreachHost,window.EyesBreachHost?.blocked(),document.body.innerText.slice(0,100)]));
+          await t.evaluate(()=>EyesBreach.open());await t.locator('.br-go').first().tap({timeout:5000});await t.waitForTimeout(2300);
+          const d=await t.evaluate(()=>EyesBreach.diagnostics());console.log(d);
+          if(!d.on||d.faults.length||!d.T)throw Error("scene failed");
+          await t.evaluate(()=>EyesBreach.cancel("home"));await t.waitForTimeout(600);
+          if(await t.evaluate(()=>EyesBreach.diagnostics().dom))throw Error("cleanup failed");
+          await b.close();
+          })().catch(e=>{console.error(e);process.exit(1)});
+          JS
