@@ -145,6 +145,8 @@
     S.who = creature();
     const who = S.who, m = model();
     const ents = C().entries(m, { temperament: who.T, liveTid: S.data && S.data.liveTid });
+    // 9.0: who came through the glass (breach-core.js). Same rule.
+    try { const b = S.mode === 'phone' && root.EyesBreach ? EyesBreach.journal(who.dna) : []; if (b.length) ents = ents.concat(b).sort((x, y) => y.at - x.at); } catch (e) {}
     S.el.style.setProperty('--ej-tint', who.color(1, 1));
     S.el.style.setProperty('--ej-tint-soft', who.color(0.9, 0.14));
     S.el.querySelector('#ejTitle').textContent = who.name;

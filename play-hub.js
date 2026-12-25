@@ -67,7 +67,7 @@
     const spread = side ? 0 : 0.7;
     list.forEach((b, i) => {
       const k = n === 1 ? 0 : i / (n - 1) * 2 - 1;                       // 7.0: two, three or four buds share the same fan
-      const wide = n > 2 ? 0.98 : spread;
+      const wide = n > 3 && g.w < 380 ? 1.1 : n > 2 ? 0.98 : spread;      // 9.0: four labels side by side on a small phone
       const a = side ? (n > 2 ? Math.PI * (1 - i / (n - 1)) : k < 0 ? Math.PI : 0) : Math.PI / 2 - k * wide;
       b.a = a;
       b.hx = g.cx + Math.cos(a) * dist; b.hy = g.cy + Math.sin(a) * dist;
@@ -393,7 +393,8 @@
  root.EyesPlayHub = createHub({id:'playhub',dom:'eyesPlayHub',label:'Play',choices:[
   {id:'arcade',label:'Eye Arcade',icon:'M4 8h16v12H4z M8 4v4 M16 4v4 M8 12v4 M6 14h4 M16 13h1 M18 16h1',hint:'Small games, at home'},
   {id:'play',label:'Play Together',icon:'M2 12a4 4 0 1 0 8 0a4 4 0 1 0 -8 0 M14 12a4 4 0 1 0 8 0a4 4 0 1 0 -8 0',hint:'Games and company, right here'},
-  {id:'contacthub',label:'Eye Contact',icon:'M2 12Q12 1 22 12Q12 23 2 12 M8 12a4 4 0 1 0 8 0a4 4 0 1 0 -8 0',hint:'Friends, or a solo duel'}]});
+  {id:'contacthub',label:'Eye Contact',icon:'M2 12Q12 1 22 12Q12 23 2 12 M8 12a4 4 0 1 0 8 0a4 4 0 1 0 -8 0',hint:'Friends, or a solo duel'},
+  {id:'breach',label:'Breach',icon:'M12.6 2.6 9.8 8l3.6 2.2-3.8 4.2 3 2.200-2 4.800 M12.600 2.600 16 8.400l-2 3 2.400 3.800-5.800 6.200 M4 9l3 1.400 M20 13.500l-2.600-.6',hint:'Something is on the other side of the glass',when:()=>root.EyesBreach&&root.HavenDNA&&HavenDNA.has(),open:()=>EyesBreach.open()}]});
  root.EyesContactHub = createHub({id:'contacthub',dom:'eyesContactHub',label:'Eye Contact',icon:'M2 12Q12 1 22 12Q12 23 2 12 M8 12a4 4 0 1 0 8 0a4 4 0 1 0 -8 0',choices:[
   {id:'contact',label:'Friends',icon:'M2 12a4 4 0 1 0 8 0a4 4 0 1 0 -8 0 M14 12a4 4 0 1 0 8 0a4 4 0 1 0 -8 0 M10 12h4',hint:'Friends, visits and trading'},
   {id:'solo',label:'Solo duel',icon:'M2 12Q12 1 22 12Q12 23 2 12 M12 7v10 M8.5 10.5 12 7l3.5 3.5',hint:'Battle a computer Eye, no internet needed',when:()=>root.EyesSolo&&root.HavenDNA&&HavenDNA.has(),open:()=>EyesSolo.open()},

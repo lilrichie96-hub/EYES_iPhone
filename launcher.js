@@ -240,6 +240,7 @@
           if (!visibility || document.hidden || !HavenDNA.has() || !$('install').hidden || !$('welcome').hidden) return 'hidden';
           if (window.HavenAwakening && HavenAwakening.open) return 'awakening';
           if (homeHeld) return 'scene';
+          if (window.EyesBreach && EyesBreach.active()) return 'breach';   // 9.0
           if (window.EyesGlass && EyesGlass.out) return 'glass';   // 8.0 experiment: he is through the glass
           if (panel) return 'panel';
           if (window.EyesAbility && EyesAbility.state() !== 'IDLE') return 'ability';
@@ -375,6 +376,8 @@
       glassFps = window.EyesGlass ? EyesGlass.fps(t, core.state.saver || core.state.battery <= 20) : 0,
       // 8.6: frames only while something of the Living Interface is moving; 0 otherwise
       livingFps = window.EyesLivingUI ? EyesLivingUI.fps() : 0,
+      // 9.0: frames only while a BREACH scene is running; 0 otherwise
+      breachFps = window.EyesBreach ? EyesBreach.fps() : 0,
       calm =
         !pointerActive &&
         !iris.flinging() &&
@@ -388,6 +391,7 @@
         !beatFps &&
         !volFps &&
         !livingFps &&
+        !breachFps &&
         glassFps <= 30,
       ownFps = eyeDive.active(t)
         ? 60
@@ -406,9 +410,9 @@
               : core.state.saver || core.state.battery <= 20
                 ? profileFps
                 : 45,
-      fps = Math.max(ownFps, glassFps, livingFps);
+      fps = Math.max(ownFps, glassFps, livingFps, breachFps);
     // Asleep, even his dreams stay gentle on the battery.
-    const rate = core.asleep && !volFps ? Math.min(fps, 15) : fps;
+    const rate = core.asleep && !volFps && !breachFps ? Math.min(fps, 15) : fps;
     // every n-th refresh, so the spacing is even at any refresh rate
     const n = Math.max(1, Math.round(1000 / rate / pace.vs)), every = n * pace.vs;
     if (t - lastFrame >= every - pace.vs * 0.5) {
@@ -451,6 +455,7 @@
   function draw(t) {
     model = core.sample(t);
     if (!ctx || !w) return;
+    if (window.EyesBreach) EyesBreach.before(t);   // 9.0: may begin or must stop, before anybody draws
     // 8.0 experiment: true while he is through the glass and painted there instead of here
     const glassBody = !!(window.EyesGlass && EyesGlass.running) && EyesGlass.step(t, { w, h, blocked: glassBlocked(), still: !core.motion, low: core.state.saver || core.state.battery <= 20 }),
       glassOut = glassBody && EyesGlass.out;   // 8.5: glassBody: he is drawn solid, at home too. glassOut: he has left
@@ -497,7 +502,8 @@
           !core.activeReaction(t) &&
           !eyeDive.active(t) &&
           !panel &&
-          !ab
+          !ab &&
+          !(window.EyesBreach && EyesBreach.active())
       );
     if (ab) {
       const p0 = model.pose, n = ab.neutral;
@@ -523,6 +529,8 @@
       dived = eyeDive.apply(model.pose, t, diveHome, diveSize);
     model.dive = eyeDive.phase;
     if (window.EyesGlass && EyesGlass.easing) EyesGlass.carry(model.pose, diveSize);   // 8.0: called home mid-flight
+    if (window.EyesBreach && EyesBreach.easing) EyesBreach.carry(model.pose);   // 9.0: the same, let go in mid-scene
+    const br = window.EyesBreach ? EyesBreach.step(t, { w, h }) : null;   // 9.0: where he is in a BREACH scene; null when there is none
     // 4.7.2: the Volume Iris shapes the body a hair (alert at high volume, settling toward silence).
     // Neutral once it has dissolved; it never touches music, ability or reaction state.
     const vol = volumeIris && !ab ? volumeIris.shape(t) : null;
@@ -536,7 +544,7 @@
     if (window.EyesLivingUI) EyesLivingUI.volume(vol ? vol.level : null);
     const li = window.EyesLivingUI ? EyesLivingUI.shape(t, {
       pose: model.pose, w, h, size: diveSize, quiet: !!ab, touch: pointerActive, tint: (intensity, alpha) => color(model, intensity, alpha),
-      busy: !!glassBlocked() || glassOut
+      busy: !!glassBlocked() || glassOut || !!br
     }) : null;
     if (li && !ab) {
       const gl = (n) => Math.max(-1, Math.min(1, n));
@@ -624,7 +632,9 @@
     // painted and Slingshot draws the quiet empty socket itself. ab.reveal lets an ability form or dissolve him.
     const painter = glassBody ? (c, P) => EyesGlass.paint(P, c) : window.EyesGlass && EyesGlass.running ? (c, P) => EyesGlass.home(c, P) : HavenRender.paintEye;   // 8.0 experiment
     if (li) EyesLivingUI.behind(ctx, { cx, cy, rx, ry, pose: p, back: window.EyesAbility && EyesAbility.paintBehind && EyesAbility.hasBehind() ? EyesAbility.paintBehind : null });
-    const drawn = ab && ab.vacant ? { gx: 0, gy: 0, irisRadius: 0, irisOpacity: 0, pupilR: 0, light: 0, size, rx, ry } : painter(ctx, {
+    // 9.0: in a BREACH scene the very same picture of him is painted a moment later, wherever he is, on the scene's own canvas
+    let eyeP = null;
+    const drawn = ab && ab.vacant ? { gx: 0, gy: 0, irisRadius: 0, irisOpacity: 0, pupilR: 0, light: 0, size, rx, ry } : (br ? (c, P) => { eyeP = P; return { gx: 0, gy: 0, irisRadius: 0, irisOpacity: 0, pupilR: 0, light: 0, size, rx, ry }; } : painter)(ctx, {
       cx, cy, size, rx, ry, pose: p, gaze: v.gaze, lids, t, music: m, reveal: ab && ab.reveal ? ab.reveal : undefined,
       pupilScale: eyePupil * (vol ? vol.pupil : 1) * (li && !ab ? li.pupil : 1),
       pupilAlpha: ab ? 1 - ab.lens : li ? 1 - li.open : 1,
@@ -735,7 +745,7 @@
       }
     });
     const { gx, gy, irisOpacity } = drawn;
-    if (li) EyesLivingUI.front(ctx, { cx, cy, rx, ry, pose: p, gx, gy, t, away: glassOut || !!(ab && ab.k > 0.02), sat: window.EyesAbility && EyesAbility.moon ? EyesAbility.moon() : null, rain: !!(EyesGlass.raining && EyesGlass.raining()) });
+    if (li) EyesLivingUI.front(ctx, { cx, cy, rx, ry, pose: p, gx, gy, t, away: glassOut || !!br || !!(ab && ab.k > 0.02), sat: window.EyesAbility && EyesAbility.moon ? EyesAbility.moon() : null, rain: !!(EyesGlass.raining && EyesGlass.raining()) });
     eyeDive.paint(ctx, t, diveHome, diveSize, (intensity, alpha) => color(v, intensity, alpha));
     if (groove && !(ab && ab.k > 0.5))
       iris.paintRings(ctx, {
@@ -761,12 +771,12 @@
       : null;
     // 4.4 Distant Visits (eyes-visits.js): a friend's Eye that came by while you were away
     const visiting = !!(window.EyesVisits && EyesVisits.active(t));
-    if (senses && !glassOut) senses.paint(ctx, { t, cx, cy, size, linkActive: !!signal || visiting });
+    if (senses && !glassOut && !br) senses.paint(ctx, { t, cx, cy, size, linkActive: !!signal || visiting });
     if (visiting) EyesVisits.paint(ctx, { t, cx, cy, size });
     if (play) { play.tick(t); play.paint(ctx, t); }
     if (signal) paintLinkEnergy(t, cx, cy, size, signal, v);
-    if (!glassOut) paintPersonality(t, cx, cy, size, v);
-    if (living && !glassOut) living.paint(ctx, { t, cx, cy, size, tint: (intensity, alpha) => color(v, intensity, alpha), lowPower: core.state.saver || core.state.battery <= 20 });
+    if (!glassOut && !br) paintPersonality(t, cx, cy, size, v);
+    if (living && !glassOut && !br) living.paint(ctx, { t, cx, cy, size, tint: (intensity, alpha) => color(v, intensity, alpha), lowPower: core.state.saver || core.state.battery <= 20 });
     // Folder connections extend the iris outward into actual touchable app nodes.
     const orbit = appManager.constellation();
     model.constellation = orbit
@@ -876,6 +886,13 @@
       noticeHideAt = 0;
     }
     if (window.EyesGlass && EyesGlass.running) EyesGlass.render(t);
+    if (br && eyeP) EyesBreach.render(ctx, (c, lit) => {
+      const u = br.m, P = eyeP, q = P.pose;
+      (window.EyesGlass && EyesGlass.running ? EyesGlass.home : HavenRender.paintEye)(c, { ...P, lit, cx: mix(P.cx, br.x, u), cy: mix(P.cy, br.y, u),
+        pose: { ...q, tilt: mix(q.tilt, br.rot, u), sx: mix(q.sx, br.k * br.sx, u), sy: mix(q.sy, br.k * br.sy, u), glow: q.glow * mix(1, br.glow, u) },
+        gaze: { x: mix(P.gaze.x, br.gx, u), y: mix(P.gaze.y, br.gy, u) }, pupilScale: P.pupilScale * mix(1, br.pupil, u), sleepDim: P.sleepDim * (1 - u),
+        lids: { upper: Math.max(mix(P.lids.upper, br.up, u), br.blink * u), lower: Math.max(mix(P.lids.lower, br.low, u), br.blink * 0.85 * u) } });
+    });
   }
   // 8.0 experiment: why he should be at home right now ('' = he may be through the glass). Classic never asks.
   function glassBlocked(arriving) {
@@ -900,6 +917,7 @@
     if (!$('notice').hidden) return 'notification';
     if (window.EyesVisits && EyesVisits.active(now())) return 'visit';
     if (core.activeReaction(now()) && core.reaction.name && core.reaction.name.startsWith('link-')) return 'visit';
+    if (window.EyesBreach && EyesBreach.active()) return 'breach';   // 9.0: after every real reason
     if (core.asleep) return 'asleep';
     if (!arriving && (pointerActive || iris.busy())) return 'touch';
     return '';
@@ -1718,6 +1736,7 @@
     return safeCache;
   }
   function goHome() {
+    if (window.EyesBreach) EyesBreach.cancel('home');   // 9.0: Home is Home
     if (window.EyesBackyard) EyesBackyard.close();
     if (window.EyesAbility) EyesAbility.interrupt('home');
     eyeDive.emerge(now());
@@ -2342,6 +2361,7 @@
           if (window.EyesDuel && EyesDuel.isOpen && EyesDuel.isOpen()) return 'duel';
           if (play && play.busy()) return 'play';
           if (eyeDive.active(now())) return 'dive';
+          if (window.EyesBreach && EyesBreach.active()) return 'breach';   // 9.0: Android's own panel meanwhile
           if (core.mode === 'alert') return 'alert';
           if (folderOpen() || iris.reachOpen() || iris.busy()) return 'iris';
           if (appManager.dragActive()) return 'drag';
@@ -2362,6 +2382,7 @@
     status();
     $('volumeIrisToggle').onchange = (e) => { volumeIris.setEnabled(e.target.checked); status(); };
   }
+  let quietHost = null;   // 9.0
   window.Haven = {
     receive,
     setMotion,
@@ -2377,6 +2398,7 @@
           const t = now();
           if (!visibility || document.hidden || !HavenDNA.has() || !$('install').hidden || !$('welcome').hidden) return 'hidden';
           if (homeHeld) return 'scene';
+          if (window.EyesBreach && EyesBreach.active()) return 'breach';   // 9.0
           if (window.EyesGlass && EyesGlass.out) return 'glass';   // 8.0 experiment
           if (window.EyesAbility && EyesAbility.state() !== 'IDLE') return 'ability';
           if (panel) return 'panel';
@@ -2436,6 +2458,7 @@
     },
     back() {
       if (window.EyesIris && EyesIris.back()) return true;      // 7.0: the controller is on top of everything
+      if (window.EyesBreach && EyesBreach.back()) return true;  // 9.0
       if (window.EyesSatellites && EyesSatellites.isOpen()) return EyesSatellites.back();
       if (window.EyesNear && EyesNear.isOpen()) return EyesNear.close();
       if (window.EyesSolo && EyesSolo.isOpen()) return EyesSolo.close();
@@ -2519,6 +2542,18 @@
       panel: () => !!panel, mood: () => core.mood, temper: () => (window.HavenDNA && HavenDNA.dna && HavenDNA.dna() && HavenDNA.dna().T) || {},
       quick: () => [], icons: () => []
     });
+  } catch (e) {}
+  // 9.0: BREACH. Without it, or with nothing going on, every frame above is as it was.
+  try {
+    let hushed = false;
+    quietHost = Haven.livingHost();
+    window.EyesBreachHost = {
+      schedule: () => schedule(), redraw: () => draw(now()), visible: () => visibility, blocked: () => glassBlocked(), quiet: () => quietHost.quiet(),
+      motion: () => !!core.motion, gentle: () => !!core.gentle, low: () => !!(core.state.saver || core.state.battery <= 20), lite: () => pace.level, toast,
+      goHome: () => { goHome(); if (core.asleep) core.touch(0, 0, now()); hushed = dismissMusic() || hushed; },
+      hold: (on) => Haven.holdHome(on),
+      changed: () => { if (volumeIris) volumeIris.sync(); if (hushed && !EyesBreach.active()) { hushed = false; setTimeout(() => { if (visibility && !panel && !EyesBreach.active() && core.state.media?.playing) restoreMusic(); }, 300); } }
+    };
   } catch (e) {}
   window.HavenSafety?.ready();
 })();

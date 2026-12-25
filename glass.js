@@ -16,7 +16,7 @@
   const clamp = Wd.clamp, mix = Wd.mix, ease = Wd.ease, $ = (id) => document.getElementById(id), ms = () => performance.now();
   const TIERS = [{ scale: 1, ms: 4, dots: 1, dpr: 1.75 }, { scale: 0.85, ms: 4, dots: 0.75, dpr: 1.5 }, { scale: 0.61, ms: 2, dots: 0.5, dpr: 1.5 }, { scale: 0.42, ms: 0, dots: 0.3, dpr: 1.3 }];
   // Reasons to be at home. `now` ones cannot wait for a flight.
-  const NOW = new Set(['hidden', 'awakening', 'scene', 'panel', 'ability', 'contact', 'hangout', 'duel', 'play', 'dive', 'iris', 'drag', 'focus', 'alert', 'music', 'still']), SOON = new Set(['notification', 'visit', 'volume', 'asleep']);
+  const NOW = new Set(['hidden', 'awakening', 'scene', 'panel', 'ability', 'contact', 'hangout', 'duel', 'play', 'dive', 'iris', 'drag', 'focus', 'alert', 'music', 'still', 'breach']), SOON = new Set(['notification', 'visit', 'volume', 'asleep']);
   let host = null, W = null, life = null, mind = null, things = null, canvas = null, S = null, prefs = Boot.prefs(), restarts = [];
 
   const say = (t) => { try { if (host) host.toast(t); } catch (e) {} };
@@ -159,10 +159,11 @@
   }
   /** 8.5: at home he is the same solid creature as out there. S.sol says how solid (1) or how much like the flat drawing (0): it
       only eases to flat for the few things that still repaint him themselves, so nothing ever cuts. */
-  const FLAT = new Set(['hidden', 'still', 'awakening', 'scene', 'contact', 'hangout', 'duel', 'play']), wheelOnly = () => { try { return root.EyesAbility.state() === 'WHEEL_OPEN'; } catch (e) { return false; } };
+  const FLAT = new Set(['hidden', 'still', 'awakening', 'scene', 'contact', 'hangout', 'duel', 'play', 'breach']), wheelOnly = () => { try { return root.EyesAbility.state() === 'WHEEL_OPEN'; } catch (e) { return false; } };
   const solidOk = (why) => prefs.solid !== false && !root.__flat && S.shown && !FLAT.has(why) && (why !== 'ability' || wheelOnly());
   const S3 = () => !!(root.EyesSolid && EyesSolid.on());
-  function poise(on) { if (!on && !S.out && S3()) { S.sol = 0; return; }      // eye-solid.js carries him from here in the same frame, just as solid
+  function poise(on) { if (S.reason === 'breach' && !S.out) { S.sol = 0; return; }      // 9.0: BREACH paints him itself, from its first frame
+    if (!on && !S.out && S3()) { S.sol = 0; return; }      // eye-solid.js carries him from here in the same frame, just as solid
     if (on && S3()) { S.sol = 1; return; } S.sol = S.out ? 1 : clamp((S.sol || 0) + (on ? 1 : -1) * S.dt / 0.24); }
   /** His head follows his gaze on a soft spring: the iris gets there first, then the rest of him comes round. */
   function turnHead(P) {
