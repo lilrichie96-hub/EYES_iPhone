@@ -14,9 +14,14 @@ jobs:
           apk=get/EYES_8.7.0_build188_SIGNED.apk
           cat _stage188/part* > "$apk"
           echo "f83caafffe0c9d27539d6abd8a407558ee1d0175736c6faec27a8206bb713310  $apk" | sha256sum -c -
-          bt=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "build-tools;35.0.0"
+          bt="$ANDROID_HOME/build-tools/35.0.0/apksigner"
           "$bt" verify --verbose --print-certs "$apk" > "$RUNNER_TEMP/report"
           grep -F 'Signer #1 certificate SHA-256 digest: 193a7d698bfee03d20400671f88b8f9f0bfeb3acf3dee13d89691c45b35a0121' "$RUNNER_TEMP/report"
+          git fetch origin main
+          cp "$apk" "$RUNNER_TEMP/verified.apk"
+          git switch --detach FETCH_HEAD
+          cp "$RUNNER_TEMP/verified.apk" "$apk"
           git add -f "$apk"
           git -c user.name=github-actions[bot] -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -m "Stage verified EYES 188 APK [skip ci]"
           git push origin HEAD:refs/heads/staging/verified-eyes-188
