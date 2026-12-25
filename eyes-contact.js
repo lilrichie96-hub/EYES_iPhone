@@ -1042,6 +1042,7 @@
   }
 
   // ---------- drawing ----------
+  const D3 = root.EyesDepth ? root.EyesDepth.stage(() => motion) : null;   // 8.7: solid Eyes feel the light around them (looks only)
   function frame(ms) {
     raf = 0;
     if (!el || document.visibilityState !== 'visible') return;
@@ -1062,11 +1063,14 @@
     stepTween(tt);
     behave(tt);
     place(tt);
+    if (D3) D3.begin();
     drawSky(tt, dt);
     nodes.forEach((n) => {
       if (!n.eye || n.op < 0.01) return;
       stepForming(n, tt);
-      n.eye.step(tt, dt); n.eye.draw(tt);
+      n.eye.step(tt, dt);
+      if (D3) { D3.step(n, dt); if (n.glow > 0 && n.color) D3.glow(cx(n), cy(n), n.size * 0.5, n.color, Math.min(0.5, n.glow * 0.4), n); n.eye.lit = D3.feel(n, { x: cx(n), y: cy(n), R: n.size * 0.36 * (n.ms || 1), rot: n.rot || 0 }); }
+      n.eye.draw(tt);
     });
     if (motion !== 'off') raf = requestAnimationFrame(frame);
   }
@@ -1145,7 +1149,7 @@
   }
   const mixC = (a, b, t) => [mix(a[0], b[0], t), mix(a[1], b[1], t), mix(a[2], b[2], t)];
   function glow(g, x, y, r, c, a) {
-    if (a <= 0.003 || r <= 0) return;
+    if (a <= 0.003 || r <= 0) return; if (D3) D3.glow(x, y, r * 1.9, c, a);
     const gr = g.createRadialGradient(x, y, 0, x, y, r * 3);
     gr.addColorStop(0, rgba(c, a)); gr.addColorStop(0.35, rgba(c, a * 0.4)); gr.addColorStop(1, rgba(c, 0));
     g.fillStyle = gr; g.beginPath(); g.arc(x, y, r * 3, 0, TAU); g.fill();
@@ -1298,6 +1302,7 @@
     f.quiet = f.out && !(f.entry && f.entry.felt);
     if (f.out && f.entry && f.entry.felt && ((mode === 'meet' && focusKey === to.key) || mode === 'sky')) say(deliveryText(f.entry));
     if (f.quiet) return;
+    if (D3) { const ux = c.bx - cx(to), uy = c.by - cy(to); if (f.kind === 'calm') D3.glint(to, ux, uy, 0.55, S.c); else D3.hit(to, ux, uy, f.kind === 'pulse' ? 0.42 : 0.24, f.kind === 'pulse' ? S.c : S.c2, f.kind === 'pulse' ? 0.7 : 1.1); }
     if (f.kind === 'spark') burst(c.bx, c.by, S.c2, 14, 70);
     if (f.kind === 'pulse') burst(c.bx, c.by, S.c, 6, 30);
     // only an Eye whose phone really played it answers
@@ -1360,6 +1365,7 @@
     lookAt: (n, x, y, hold) => lookAt(n, x, y, hold),
     pos: (n) => ({ x: cx(n), y: cy(n) }),
     bounds: () => (el ? bounds() : null),            // 4.5.1: Hangout's own layout (the doorway at the top edge)
+    depth: D3,
     scale: (n) => (n && n.base ? (n.size / n.base) * (n.ms || 1) : 1),
     motion: () => motion,
     keyOf: (f) => (f && f.companion && f.parent === 'native' ? 'native' : f && f.companion ? f.parent : f && f.code),

@@ -862,6 +862,11 @@
     let ball = null, flies = [], sparks = [], rings = [], motes = [];
     let farewellAt = 0, farewellWho = '', tipUntil = 0, toldFlick = false, toldRelay = 0, seamY = 80, seamFlash = 0;
     const host = () => C();
+    // 8.7: what solid Eyes feel here. fx, fy: which way the touch came from. Nothing happens where there is no depth (Classic, iPhone, flat Eyes).
+    const deep = () => { const c = host(), d = c && c.depth; return d && d.on ? d : null; };
+    const felt = (a, fx, fy, k, col, light, side) => { const d = deep(); if (d && a && a.n) d.hit(a.n, fx, fy, k * ampK(), col || hueOf(other(a)), light == null ? 0.42 : light, side); };
+    let mineCol = null; const hueOf = (a) => (a === A.me && mineCol) || (a && a.n.color) || [255, 255, 255];
+    const lamp = (x, y, r, col, al, own) => { const d = deep(); if (d) d.glow(x, y, r, col, al, own); };
     let stageB = null, stageAt = 0;
     const stage = () => { const t = nowS(); if (!stageB || t - stageAt > 0.5) { stageAt = t; try { stageB = host().bounds && host().bounds(); } catch (e) { stageB = null; } } return stageB; };
     const G = 2600;                                      // px/s², for hops
@@ -1000,7 +1005,7 @@
       if (a.air) {
         a.jv += G * dt; a.jy += a.jv * dt;
         a.gq = -clamp(Math.abs(a.jv) / 1800) * 0.1;
-        if (a.jy >= 0 && a.jv > 0) { const imp = a.jv; a.air = false; a.jy = 0; a.jv = 0; a.gq = 0; a.vq += clamp(imp / 900, 0, 2) * 2.1; a.vy += imp * 0.12; }
+        if (a.jy >= 0 && a.jv > 0) { const imp = a.jv; a.air = false; a.jy = 0; a.jv = 0; a.gq = 0; felt(a, 0, 1, clamp(imp / 900, 0, 1) * 0.42, null, 0); a.vq += clamp(imp / 900, 0, 2) * 2.1; a.vy += imp * 0.12; }
       }
       a.q = clamp(a.q, -0.2, 0.22);
       a.lid = mix(a.lid, a.lidGoal, Math.min(1, dt * 3));
@@ -1011,6 +1016,7 @@
       n.mx = clamp(a.x * k, mxLim[0], mxLim[1]); n.my = clamp(((a.y + a.jy) * k + a.q * sz * 0.3) * a.yd, myLim[0], myLim[1]);
       n.rot = a.r * (a.spin ? 1 : k); n.ms = 1 + (a.s - 1 + br) * k; n.sq = clamp(a.q * k + a.gsx * k, -0.24, 0.24);
       if (n.eye) n.eye.closeK = a.lid;
+      const d3 = deep(); if (d3) d3.roll(n, clamp(a.vx / sz, -2, 2) * 11 * dt, clamp((a.vy + (a.air ? a.jv * 0.4 : 0)) / sz, -2, 2) * 6 * dt);      // he rolls a little into where he is going
     }
 
     // ---------- moves (goofing, arrivals, taps): little scripts on a body ----------
@@ -1400,7 +1406,7 @@
       if (tr === 'poke') {
         ev('plot', 0, () => { lookAtOther(I, 1.4); mood(I, 0.36, 0); pupil(I, 1.25); lookDir(O, -dO * 0.6, 0.3, 2.2 + h); });
         if (ta > 0.3 + h && ta < 1.7 + h) { const k = ease((ta - 0.3 - h) / 1.3); I.kx = 30; I.gx = d * 0.11 * sz * k; I.gs = 0.94; I.gq = 0.06; if (t > I.next) { I.next = t + 0.5; lookAtOther(I, 0.5); } }
-        ev('poke', 1.7 + h, () => { I.kx = 240; I.gx = d * 0.2 * sz; Sfx.play('pop', I.T); soon(O, 0.08, () => { O.vq += 2.6; O.vx -= dO * 170; mood(O, 0, 0.9); pupil(O, 0.7, -2.5); try { O.n.eye.poke(-dO * 0.35, -0.1, nowS()); } catch (e) {} buzz(6); }); });
+        ev('poke', 1.7 + h, () => { I.kx = 240; I.gx = d * 0.2 * sz; Sfx.play('pop', I.T); soon(O, 0.08, () => { felt(O, dO, 0.25, 0.75); O.vq += 2.6; O.vx -= dO * 170; mood(O, 0, 0.9); pupil(O, 0.7, -2.5); try { O.n.eye.poke(-dO * 0.35, -0.1, nowS()); } catch (e) {} buzz(6); }); });
         ev('innocent', 1.9 + h, () => { I.kx = 90; I.gx = -d * 0.02 * sz; I.gs = 1; I.gq = 0; mood(I, 0.1, 0); lookDir(I, -d * 0.5, -0.75, 2.2); I.whistle = t + 2; });
         ev('resp', 2.7 + h, () => { I.whistle = 0; respond(I, O, p.resp, p.comfort); });
       } else if (tr === 'startle') {
@@ -1438,7 +1444,7 @@
       } else if (tr === 'bump') {
         ev('eye', 0, () => { lookAtOther(I, 1); mood(I, 0.3, 0); crouch(I, 0.6); });
         ev('go', 0.6 + h, () => { I.kx = 160; I.gx = d * 0.15 * sz; hop(I, 0.08); });
-        ev('hit', 0.85 + h, () => { O.vx -= dO * 230; O.vq += 2.4; I.vq += 1.6; mood(O, 0, 0.8); pupil(O, 0.75, -2); Sfx.play('boing', O.T); buzz(6); });
+        ev('hit', 0.85 + h, () => { felt(O, dO, 0.05, 0.95); felt(I, d, 0.05, 0.5); O.vx -= dO * 230; O.vq += 2.4; I.vq += 1.6; mood(O, 0, 0.8); pupil(O, 0.75, -2); Sfx.play('boing', O.T); buzz(6); });
         ev('back', 1.15 + h, () => { I.gx = 0; I.kx = 60; startMove(I, 'amused', 0.6, 1.2); });
         ev('resp', 1.9 + h, () => respond(I, O, p.resp, p.comfort));
       } else {                                                   // nudge: too sweet to cause trouble
@@ -1472,7 +1478,7 @@
         soon(W, 4.2, () => { for (const a of [W, O]) { a.lean = 0.03 * size(a); a.gx = dirTo(a) * a.lean; a.kx = 60; } });
       } else if (b.k === 'poke') {
         lookAtOther(W, 0.6); mood(W, 0.32, 0); W.kx = 35; W.gx = d * 0.08 * sz;
-        soon(W, 0.7, () => { W.kx = 220; W.gx = d * 0.15 * sz; soon(O, 0.08, () => { O.vq += 1.8; mood(O, 0, 0.7); pupil(O, 0.8, -1.5); try { O.n.eye.poke(-dO * 0.25, 0, nowS()); } catch (e) {} }); Sfx.play('pop', W.T); });
+        soon(W, 0.7, () => { W.kx = 220; W.gx = d * 0.15 * sz; soon(O, 0.08, () => { felt(O, dO, 0.1, 0.55); O.vq += 1.8; mood(O, 0, 0.7); pupil(O, 0.8, -1.5); try { O.n.eye.poke(-dO * 0.25, 0, nowS()); } catch (e) {} }); Sfx.play('pop', W.T); });
         soon(W, 0.9, () => { W.kx = 90; W.gx = 0; mood(W, 0.1, 0); lookDir(W, -d * 0.5, -0.6, 1.6); });
         soon(O, 1.4, () => { mood(O, 0, 0); lookAtOther(O, 1.4); if (O.T.grump > 0.55) mood(O, 0.4, 0); else startMove(O, 'amused', 0.5, 1.2); });
         soon(W, 2.6, () => { W.kx = 60; mood(W, 0, 0); mood(O, 0, 0); lookAtOther(W, 1); });
@@ -1612,7 +1618,7 @@
       if (ta < 1.8) {
         ev('eye', 0, () => { lookAtOther(I, 1); mood(I, 0.32, 0); pupil(I, 1.25); crouch(I, 0.6); lookDir(O, -dirTo(O) * 0.4, 0.3, 0.6); });
         if (ta > 0.2 && ta < 0.62) S2[I.role] = mix(0, 0.5, ease((ta - 0.2) / 0.4));
-        ev('bump', 0.62, () => { O.vq += 2.4; O.vx -= dirTo(O) * 160; mood(O, 0, 0.85); pupil(O, 0.75, -2); try { O.n.eye.poke(-dirTo(O) * 0.3, 0, nowS()); } catch (e) {} Sfx.play('pop', I.T); });
+        ev('bump', 0.62, () => { felt(O, dirTo(O), 0.05, 0.75); O.vq += 2.4; O.vx -= dirTo(O) * 160; mood(O, 0, 0.85); pupil(O, 0.75, -2); try { O.n.eye.poke(-dirTo(O) * 0.3, 0, nowS()); } catch (e) {} Sfx.play('pop', I.T); });
         if (ta >= 0.62) S2[I.role] = -0.12;
         ev('flee', 0.7, () => { mood(I, 0.3, 0); startMove(I, 'amused', 0.5, 1.4); });
         ev('it', 1.1, () => { lookAtOther(O, 2); mood(O, 0.3, 0); pupil(O, 1.3, 1.5); crouch(O, 0.8); });
@@ -1634,7 +1640,7 @@
             ev(id + 'g', leg.t + leg.d * 0.78, () => startMove(run, 'amused', 0.6, 1.3));
             ev(id + 'b', leg.t + leg.d * 0.92, () => { run.gy = 0; });
           } else ev(id + 'c', leg.t + leg.d * 0.86, () => {
-            run.vq += 2.6; run.vx += -dirTo(run) * 120; hop(run, 0.06); try { run.n.eye.poke(-dirTo(run) * 0.3, 0, nowS()); } catch (e) {} Sfx.play('pop', it.T); buzz(6);
+            felt(run, dirTo(run), 0.05, 0.8); run.vq += 2.6; run.vx += -dirTo(run) * 120; hop(run, 0.06); try { run.n.eye.poke(-dirTo(run) * 0.3, 0, nowS()); } catch (e) {} Sfx.play('pop', it.T); buzz(6);
             soon(it, 0.1, () => { startMove(it, 'cheer', 0.6, 1.3); });
             soon(run, 0.4, () => { if (run.T.grump > 0.55) mood(run, 0.42, 0); else mood(run, 0.2, 0.3); lookAtOther(run, 1.4); });
             soon(run, 1.1, () => { mood(run, 0.3, 0); crouch(run, 0.8); });        // its turn now
@@ -1660,7 +1666,7 @@
           }
         } else {                                                   // collide
           if (k < 0.42) { S2[it.role] = mix(s0.it, 0.42, ease(k / 0.42)); S2[run.role] = mix(s0.run, 0.42, ease(k / 0.42)); }
-          ev(id + 'k', leg.t + leg.d * 0.42, () => { for (const a of [it, run]) { a.vq += 3; hop(a, 0.06); a.vr += (a === it ? 5 : -5) * dirTo(a); mood(a, 0, 0.9); pupil(a, 0.7, -2.5); } Sfx.play('boing', it.T); buzz([8, 30, 8]); const m = midPt(); burst(m.x, m.y, 10, [[255, 255, 255]], 90, 0.6); });
+          ev(id + 'k', leg.t + leg.d * 0.42, () => { for (const a of [it, run]) { felt(a, dirTo(a), 0, 1, null, 0.5); a.vq += 3; hop(a, 0.06); a.vr += (a === it ? 5 : -5) * dirTo(a); mood(a, 0, 0.9); pupil(a, 0.7, -2.5); } Sfx.play('boing', it.T); buzz([8, 30, 8]); const m = midPt(); burst(m.x, m.y, 10, [[255, 255, 255]], 90, 0.6); });
           if (k >= 0.45) { const kk = ease((k - 0.45) / 0.25); S2[it.role] = mix(0.42, 0.04, kk); S2[run.role] = mix(0.42, 0.04, kk); }
           ev(id + 'z', leg.t + leg.d * 0.58, () => { startMove(it, 'roll', 0.6, 1.2); soon(run, 0.15, () => startMove(run, 'roll', 0.6, 1.1)); });
         }
@@ -1873,7 +1879,7 @@
       } else {                                                   // magnet: pulls both Eyes in until they squish together
         O.st = 'pull'; Sfx.play('whoosh');
         for (const a of [F1, F2]) { a.kx = 140; a.gx = (O.x - a.n.x) * 0.62; a.gy = (O.y - a.n.y) * 0.18; mood(a, 0, 0.9); pupil(a, 0.85, -1.5); }
-        soon(F1, 0.5, () => { for (const a of [F1, F2]) { a.vq += 2.5; a.gsx = -0.08; } Sfx.play('boing', F1.T); buzz(8); });
+        soon(F1, 0.5, () => { for (const a of [F1, F2]) { felt(a, O.x - pos(a).x, O.y - pos(a).y, 0.7); a.vq += 2.5; a.gsx = -0.08; } Sfx.play('boing', F1.T); buzz(8); });
         soon(F1, 1.0, () => { for (const a of [F1, F2]) { lookDir(a, -dirTo(a) * 0.7, 0.4, 1.4); mood(a, 0.28, 0); a.lidGoal = 0.25; if (a.T.shyness > 0.4) blushOn(a, 2); } });
         soon(F1, 2.3, () => { if (toys.obj) { toys.obj.st = 'gone'; burst(toys.obj.x, toys.obj.y, 14, [[255, 255, 255]], 120, 0.7); } Sfx.play('pop', F1.T); for (const a of [F1, F2]) { a.gsx = 0; a.gx = -dirTo(a) * 0.04 * size(a); a.gy = 0; hop(a, 0.07); a.lidGoal = baseLid(a); } });
         soon(F1, 3.0, () => { for (const a of [F1, F2]) { a.gx = 0; a.kx = 60; lookAtOther(a, 1.4); mood(a, 0, 0); } soon(F2, 0.4, () => blink(F2, true)); soon(F1, 0.6, () => blink(F1, true)); });
@@ -1891,7 +1897,7 @@
         if (O.y < top) { O.y = top; O.vy = Math.abs(O.vy); }
         for (const a of [F1, F2]) {
           look(a, O.x, O.y, 0.2);
-          if (Math.hypot(pos(a).x - O.x, pos(a).y - O.y) < size(a) * 0.42 && t - (a.bonkAt || 0) > 0.8) { a.bonkAt = t; a.vq += 2.4; hop(a, 0.06); mood(a, 0, 0.9); pupil(a, 0.7, -2); O.vx = -O.vx; O.vy = -420; Sfx.play('pop', a.T); soon(a, 0.7, () => { if (a.T.grump > 0.55) mood(a, 0.4, 0); else startMove(a, 'amused', 0.5, 1.2); }); }
+          if (Math.hypot(pos(a).x - O.x, pos(a).y - O.y) < size(a) * 0.42 && t - (a.bonkAt || 0) > 0.8) { a.bonkAt = t; felt(a, O.x - pos(a).x, O.y - pos(a).y, 0.8); a.vq += 2.4; hop(a, 0.06); mood(a, 0, 0.9); pupil(a, 0.7, -2); O.vx = -O.vx; O.vy = -420; Sfx.play('pop', a.T); soon(a, 0.7, () => { if (a.T.grump > 0.55) mood(a, 0.4, 0); else startMove(a, 'amused', 0.5, 1.2); }); }
         }
         if (since > 4.6) { O.st = 'gone'; burst(O.x, O.y, 16, [[255, 255, 255], comp(F1.n.color || [111, 193, 202])], 110, 0.8); Sfx.play('absorb'); for (const a of [F1, F2]) soon(a, 0.4, () => { lookAtOther(a, 1.2); blink(a, true); }); }
       } else if (O.st === 'scurry') {
@@ -2258,6 +2264,7 @@
       b.st = 'held'; b.holder = M; b.ov = -180; b.nextPlay = t + rnd(1, 2); b.landed = true;
       M.vy += 140; M.vq += 2; pupil(M, 1.3, 1.2); mood(M, 0.3, 0); soon(M, 0.7, () => mood(M, 0, 0));
       rings.push({ x: b.x, y: b.y, t0: t, col: b.col, r0: ballR() });
+      felt(M, b.x - pos(M).x, b.y - pos(M).y, 0.5, b.col, 0.9);
       Sfx.play('catch', M.T); buzz(8);
       gotIt(t);
     }
@@ -2322,6 +2329,7 @@
       const t = nowS(); if (!a || t - a.tapAt < 0.6) return; a.tapAt = t;
       const e = a.n.eye, d = dirTo(a);
       if (e && e.poke) { try { e.poke(-d * 0.3, -0.2 * a.yd, t); } catch (err) {} }
+      felt(a, d, -0.5, 0.6, null, 0, 0.42);
       const w = a.w;
       if (w === 'hyper' || w === 'curious') hop(a, 0.08);
       else if (w === 'shy') { a.gs = 0.92; soon(a, 0.9, () => { a.gs = 1; }); }
@@ -2431,6 +2439,13 @@
       const c = fg;
       // Both Eyes are fully visible; discard any inherited doorway clipping.
       if (A.them && A.them.n.el.style.clipPath) A.them.n.el.style.clipPath = '';
+      const d3 = deep(); mineCol = tools.myColor;
+      if (d3 && S && A.me && A.them) for (const a of [A.me, A.them]) {
+        const n = a.n, sz = size(a), R = sz * 0.36, p = pos(a), o = other(a), po = pos(o);
+        const blob = (x, y, r, c0, al) => { const gr = g.createRadialGradient(x, y, 0, x, y, r); gr.addColorStop(0, tools.rgba(c0, al)); gr.addColorStop(0.45, tools.rgba(c0, al * 0.42)); gr.addColorStop(1, tools.rgba(c0, 0)); g.fillStyle = gr; g.beginPath(); g.arc(x, y, r, 0, TAU); g.fill(); };
+        d3.ground(g, blob, n, p.x, Math.max(n.y, p.y) + sz * 0.45, R, Math.max(0, (n.y - p.y) / R), hueOf(a), 0.85 * (n.op == null ? 1 : n.op) * clamp(1.6 - Math.abs(p.y - n.y) / sz));
+        const near = clamp(1.9 - Math.hypot(p.x - po.x, p.y - po.y) / sz); d3.glow(p.x, p.y, sz * 0.34, hueOf(a), 0.10 + 0.32 * near, n);      // each one's colour falls on the other as they come close
+      }
       if (!S || !A.me) { if (drew) { c.clearRect(0, 0, fW, fH); drew = false; } return; }
       c.clearRect(0, 0, fW, fH); drew = true;
       const rgba = tools.rgba, ca = A.me.n.color || [111, 193, 202], cb = A.them.n.color || [200, 222, 230];
@@ -2447,7 +2462,7 @@
         const bk = f.blink ? clamp((t - f.blink) / 0.22) : 1, lid = bk < 1 ? Math.sin(Math.PI * bk) : 0;
         const tw = 0.75 + 0.25 * Math.sin(t * 3 + f.ph), a = f.a * tw * (1 - 0.85 * lid) * fade(f.y);
         if (a <= 0.01) continue;
-        glow(c, f.x, f.y, f.r * 4.5, f.col, 0.3 * a, rgba);
+        glow(c, f.x, f.y, f.r * 4.5, f.col, 0.3 * a, rgba); lamp(f.x, f.y, f.r * 6, f.col, 0.75 * a);
         c.fillStyle = rgba(f.col.map((v) => mix(v, 255, 0.5)), 0.95 * a);
         c.beginPath(); c.ellipse(f.x, f.y, f.r * 1.25, Math.max(0.3, f.r * 0.62 * (1 - lid)), Math.sin(t * 0.7 + f.ph) * 0.4, 0, TAU); c.fill();
       }
@@ -2455,7 +2470,7 @@
         const b = ball, R = ballR() * (b.sc == null ? 1 : b.sc), fa = fade(b.y);
         if (R > 0.3 && fa > 0.01) {
           for (let i = 0; i < b.trail.length; i++) { const [x, y] = b.trail[i], k = (i + 1) / b.trail.length; glow(c, x, y, R * (0.5 + 0.6 * k), b.col, 0.16 * k * fade(y), rgba); }
-          glow(c, b.x, b.y, R * 3.4, b.col, 0.32 * fa, rgba);
+          glow(c, b.x, b.y, R * 3.4, b.col, 0.32 * fa, rgba); lamp(b.x, b.y, R * 2.6, b.col, 0.85 * fa);
           const gr = c.createRadialGradient(b.x - R * 0.3, b.y - R * 0.3, R * 0.1, b.x, b.y, R);
           gr.addColorStop(0, `rgba(255,255,255,${0.98 * fa})`); gr.addColorStop(0.45, rgba(b.col.map((v) => mix(v, 255, 0.55)), 0.95 * fa)); gr.addColorStop(1, rgba(b.col, 0.15 * fa));
           c.fillStyle = gr; c.beginPath(); c.arc(b.x, b.y, R, 0, TAU); c.fill();
@@ -2503,6 +2518,7 @@
         c.globalAlpha = 1;
         // the knot in the middle shows who is winning
         const knot = { x: mix(mx, R.P > 0 ? (byRole('a').n.x) : (byRole('b').n.x), Math.abs(R.P) * 0.25), y: my - (1 - ten) * 8 };
+        lamp(ga.x, ga.y, 26, hueOf(byRole('b')), (0.25 + 0.35 * ten) * k); lamp(gb.x, gb.y, 26, hueOf(byRole('a')), (0.25 + 0.35 * ten) * k);
         if (k >= 0.99) glow(c, knot.x, knot.y, 10 + 6 * ten, [255, 255, 255], 0.5 * k, rgba);
         if (ten > 0.6 && Math.random() < 0.3) sparks.push({ x: mix(ga.x, gb.x, Math.random()), y: my + rnd(-3, 3), vx: rnd(-20, 20), vy: rnd(-40, 10), t0: t, d: 0.4, col: [255, 255, 255] });
       }
@@ -2578,7 +2594,7 @@
     }
     const mix3 = (a, b) => [0, 1, 2].map((i) => (a[i] + b[i]) / 2);
     function glow(c, x, y, r, col, a, rgba) {
-      if (a <= 0.003 || r <= 0) return;
+      if (a <= 0.003 || r <= 0) return; lamp(x, y, r * 0.8, col, a);
       const gr = c.createRadialGradient(x, y, 0, x, y, r);
       gr.addColorStop(0, rgba(col, a)); gr.addColorStop(1, rgba(col, 0));
       c.fillStyle = gr; c.beginPath(); c.arc(x, y, r, 0, TAU); c.fill();

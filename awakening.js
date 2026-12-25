@@ -171,7 +171,7 @@ class Eye {
       pupilScale: look.pupil * this.pupil,
       t: t * 1000, light: 1, breathing: Math.sin((t * TAU) / 4.6),
       reveal: rv ? { body: rv('body'), iris: rv('iris'), pupil: rv('pupil'), pattern: rv('pattern'), glass: rv('glass'), rare: rv('rare') } : null,
-      sweep: this.sweep,
+      sweep: this.sweep, lit: this.lit || null,                      // 8.7: Eye Contact: what is shining on it or pressing into it
       haloReach: 1.3                                                // its canvas is only so big
     });
   }

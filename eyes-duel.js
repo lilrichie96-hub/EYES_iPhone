@@ -762,6 +762,7 @@
     let el = null, world = null, sky = null, under = null, ug = null, fxc = null, g = null, ui = null, lightEl = null, W = 0, H = 0, dpr = 1, udpr = 0.5, motion = 'on', lite = false;
     let raf = 0, lastDraw = 0, fx = [], parts = [], floats = [], scars = [], shake = 0, sayT = 0, pickTick = 0;
     let me = null, them = null;          // eye bodies
+    const D3 = root.EyesDepth ? root.EyesDepth.stage(() => motion) : null;   // 8.7: light, dents and ground for solid Eyes (looks only)
     let clk = 0, freezeUntil = 0, slowUntil = 0, gen = 0, lastW = '';
     const cam = { x: 0, y: 0, z: 1, vx: 0, vy: 0, vz: 0, tx: 0, ty: 0, tz: 1, k: 34 };
     const light = { dim: 0, goal: 0, rate: 4, flash: 0, red: 0 };
@@ -786,7 +787,7 @@
 
     function open() {
       if (el) return;
-      motion = motionMode(); lite = quality();
+      motion = motionMode(); lite = quality(); if (D3) { root.EyesSolid.warm(); D3.begin(); }
       el = document.createElement('section');
       el.id = 'eyesDuel'; el.className = 'ed'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true'); el.setAttribute('aria-label', 'Eye Duel');
       el.dataset.motion = motion; el.dataset.q = lite ? 'lite' : 'full'; if (S.table) el.classList.add('ed-table');
@@ -1506,6 +1507,7 @@
       float(target, '−' + dmg, big ? mixC(attacker.color, [255, 225, 225], 0.55) : [242, 246, 252], big ? 'big' : small ? 'small' : 'dmg', attacker.color);
       if (blockedShield) {
         recoil(target, attacker, 0.35); squash(target, attacker, 0.08);
+        if (D3) { D3.roll(target, (target.px - attacker.px) / W * 3, (target.py - attacker.py) / H * 3); D3.glint(target, attacker.px - target.px, attacker.py - target.py, 0.8, mixC(attacker.color, [255, 255, 255], 0.4)); }
         label(target, 'BLOCKED', [200, 226, 240], 0.35);
         if (target.eye) later2(() => { if (target.eye && !target.dizzy) { target.eye.moodGoal.squint = 0.35; lookAt(target, attacker, 1.2); } }, 300);
         return;
@@ -1513,6 +1515,7 @@
       if (e.pierce && own.act === 'blink') label(target, 'PIERCED', [255, 236, 200], 0.4);
       const k = big ? 1.5 : small ? 0.45 : 0.85;
       recoil(target, attacker, k); squash(target, attacker, big ? 0.24 : small ? 0.07 : 0.13);
+      if (D3) D3.hit(target, attacker.px - target.px, attacker.py - target.py, k, attacker.color);
       target.flash = 1;
       if (target.eye) { target.eye.pupilGoal = big ? 0.42 : 0.6; target.eye.closeK = big ? 0.35 : 0.2; later2(() => { if (target.eye && !target.dizzy && !target.asleep) { target.eye.pupilGoal = 1; target.eye.closeK = 0; } }, big ? 520 : 300); }
       const n = big ? 24 : small ? 6 : 12;
@@ -1747,7 +1750,7 @@
       if (k > 0) { b.rotV = (b.rotV || 0) + (Math.random() < 0.5 ? -1 : 1) * 3 * k * amp; if (b.eye) { b.eye.pupilV -= 2.2 * k; b.eye.blinkNow(); } }
     }
     // squash along the line of the hit, then wobble back
-    function squash(b, from, k) { if (motion === 'off') return; b.sqa = Math.atan2(b.y - from.y, b.x - from.x); b.sq = k * (ON() ? 1 : 0.4); b.sqv = 0; }
+    function squash(b, from, k) { if (motion === 'off') return; b.sqa = Math.atan2(b.y - from.y, b.x - from.x); b.sq = k * (ON() ? 1 : 0.4) * (D3 && D3.on ? 0.6 : 1); b.sqv = 0; }
     function pop(b) { b.sc = Math.max(b.sc, 1.12); b.scGoal = b.scGoal < 1 ? b.scGoal : 1; b.alpha = Math.max(b.alpha, b.aGoal < 1 ? b.alpha : 1); b.flash = Math.max(b.flash, 0.5); }
     // floating words: damage pops like a comic panel, labels are small and spaced
     function float(b, txt, c, kind, c2, delay) {
@@ -1821,13 +1824,14 @@
       const frozen = performance.now() < freezeUntil;
       const dt = frozen ? 0 : rdt * (clk < slowUntil ? 0.35 : 1);
       clk += dt;
-      const c0 = performance.now();
-      [me, them].forEach((b) => stepBody(b, clk, dt));
+      const c0 = performance.now(); if (D3) D3.begin();
+      [me, them].forEach((b) => { if (D3) D3.step(b, dt); stepBody(b, clk, dt); });
       stepCam(rdt);
       stepLight(rdt);
       drawUnder(clk, dt);
+      if (D3) [me, them].forEach((b) => { if (!b.hidden) D3.glow(b.px, b.py, b.s * 0.34, b.color, 0.22 * b.alpha, b); });      // each one's colour falls on the other
       drawFx(clk, dt);
-      [me, them].forEach((b) => { if (b.eye) { const tt = nowS(); b.eye.step(tt, rdt); b.eye.draw(tt); } });
+      [me, them].forEach((b) => { if (b.eye) { const tt = nowS(); b.eye.step(tt, rdt); if (D3) b.eye.lit = D3.feel(b, { x: b.px, y: b.py, R: b.s * 0.36 * b.sc, rot: b.rot }, { dim: light.dim }); b.eye.draw(tt); } });
       govern(performance.now() - c0, rdt, hot, step);
       if (motion !== 'off') raf = requestAnimationFrame(frame);
     }
@@ -1901,7 +1905,7 @@
       const sqs = Math.abs(b.sq) > 0.003 ? ` rotate(${b.sqa.toFixed(3)}rad) scale(${sx.toFixed(4)},${sy.toFixed(4)}) rotate(${(-b.sqa).toFixed(3)}rad)` : '';
       b.wrap.style.transform = `translate3d(${(b.px - half).toFixed(1)}px,${(b.py - half).toFixed(1)}px,0)${sqs} rotate(${rot.toFixed(3)}rad) scale(${s2.toFixed(4)})`;
       b.wrap.style.opacity = b.alpha.toFixed(3);
-      b.wrap.style.filter = b.flash > 0.02 ? `brightness(${(1 + b.flash * 0.9).toFixed(2)})` : '';
+      b.wrap.style.filter = b.flash > 0.02 ? `brightness(${(1 + b.flash * (D3 && D3.on ? 0.28 : 0.9)).toFixed(2)})` : '';
     }
     const FRAME_R = 0.185;                    // the Eye's radius in a Frame's socket, as a share of its stage size
     const cx = (b) => b.px, cy = (b) => b.py;
@@ -1916,7 +1920,8 @@
       [me, them].forEach((b) => {
         // shadow on its disc: smaller when it rises
         const px = b.x + (b.px - b.x) * 0.6, py = b.y + b.s * 0.5, lift = clamp(-(b.py - b.y) / (b.s * 0.3), -1, 1);
-        c.save(); c.translate(px, py); c.scale(1, 0.22); c.fillStyle = 'rgba(0,0,0,0.5)'; c.globalAlpha = 0.55 * (1 - lift * 0.4) * b.alpha; c.beginPath(); c.arc(0, 0, b.s * 0.36 * (1 - lift * 0.25), 0, TAU); c.fill(); c.restore(); c.globalAlpha = 1;
+        if (D3 && D3.on) D3.ground(c, (x, y, r, col, a) => glowOn(c, x, y, r, col, a), b, px, py, b.s * 0.36 * b.sc, clamp((b.y + b.s * 0.12 - b.py) / (b.s * 0.36), 0, 3), b.color, b.alpha);
+        else { c.save(); c.translate(px, py); c.scale(1, 0.22); c.fillStyle = 'rgba(0,0,0,0.5)'; c.globalAlpha = 0.55 * (1 - lift * 0.4) * b.alpha; c.beginPath(); c.arc(0, 0, b.s * 0.36 * (1 - lift * 0.25), 0, TAU); c.fill(); c.restore(); c.globalAlpha = 1; }
         // its disc glows with its charge; brightest when its special is ready
         const st = shownSt(b), ch = st ? st.c : 0, ready = st && ch >= RULES.COST && !b.dizzy;
         const pulse = ready ? 0.5 + 0.5 * Math.sin(t * 4) : 0;
@@ -1994,7 +1999,7 @@
       return s;
     }
     function glowOn(c, x, y, r, col, a) { if (a <= 0.003 || r <= 0) return; c.globalAlpha = clamp(a); c.drawImage(sprite(col), x - r, y - r, r * 2, r * 2); c.globalAlpha = 1; }
-    const glow = (x, y, r, c, a) => glowOn(g, x, y, r, c, a);
+    const glow = (x, y, r, c, a) => { if (D3) D3.glow(x, y, r, c, a); glowOn(g, x, y, r, c, a); };
     function drawFx(t, dt) {
       g.clearRect(0, 0, W, H);
       if (light.flash > 0.01 && ON()) { g.fillStyle = `rgba(255,250,240,${(light.flash * 0.22).toFixed(3)})`; g.fillRect(0, 0, W, H); }
