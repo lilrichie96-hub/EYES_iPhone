@@ -1,0 +1,19 @@
+name: Verify signed EYES APK
+on:
+  push:
+    branches: [apk-191-assembly]
+permissions:
+  contents: write
+jobs:
+  assemble:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - run: |
+          cat chunks/* > EYES.apk
+          echo 'b6ce87c4f7d791fd2dd37edf4c2800d4c7fdcb0e0a5eb6049025cd0d850f7006  EYES.apk' | sha256sum -c -
+          git config user.name github-actions
+          git config user.email 41898282+github-actions[bot]@users.noreply.github.com
+          git add EYES.apk
+          git commit -m "Verify signed 191 package [skip ci]"
+          git push origin HEAD:refs/heads/apk-191-assembly
