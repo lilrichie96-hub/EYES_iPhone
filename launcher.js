@@ -632,10 +632,12 @@
     // painted and Slingshot draws the quiet empty socket itself. ab.reveal lets an ability form or dissolve him.
     const painter = glassBody ? (c, P) => EyesGlass.paint(P, c) : window.EyesGlass && EyesGlass.running ? (c, P) => EyesGlass.home(c, P) : HavenRender.paintEye;   // 8.0 experiment
     if (li) EyesLivingUI.behind(ctx, { cx, cy, rx, ry, pose: p, back: window.EyesAbility && EyesAbility.paintBehind && EyesAbility.hasBehind() ? EyesAbility.paintBehind : null });
+    // 9.2: Gloop's own lids are painted over him (skins.paintAround); as those fade out the usual ones take over
+    const gooK = skins.gooey && !glassBody && !(ab && ab.vacant) ? Math.max(m, ab ? ab.k : 0) : 1;
     // 9.0: in a BREACH scene the very same picture of him is painted a moment later, wherever he is, on the scene's own canvas
     let eyeP = null;
     const drawn = ab && ab.vacant ? { gx: 0, gy: 0, irisRadius: 0, irisOpacity: 0, pupilR: 0, light: 0, size, rx, ry } : (br ? (c, P) => { eyeP = P; return { gx: 0, gy: 0, irisRadius: 0, irisOpacity: 0, pupilR: 0, light: 0, size, rx, ry }; } : painter)(ctx, {
-      cx, cy, size, rx, ry, pose: p, gaze: v.gaze, lids, t, music: m, reveal: ab && ab.reveal ? ab.reveal : undefined,
+      cx, cy, size, rx, ry, pose: p, gaze: v.gaze, lids: gooK < 1 && !br ? { upper: lids.upper * gooK, lower: lids.lower * gooK } : lids, lidColor: skins.lidColor(), gooey: skins.gooey, t, music: m, reveal: ab && ab.reveal ? ab.reveal : undefined,
       pupilScale: eyePupil * (vol ? vol.pupil : 1) * (li && !ab ? li.pupil : 1),
       pupilAlpha: ab ? 1 - ab.lens : li ? 1 - li.open : 1,
       light: v.light * (vol ? vol.light : 1) * (li ? li.light : 1), breathing, sleepDim: v.eye?.sleep || 0, energy: v.energy,
@@ -745,6 +747,8 @@
       }
     });
     const { gx, gy, irisOpacity } = drawn;
+    if (glassBody) { const q = skins.gooey && EyesGlass.goo; if (q && !br) skins.paintAround(ctx, { ...q, motion: core.motion, lowPower, alpha: (1 - m) * (ab ? 1 - ab.k : 1) }); }
+    else if (!br && !(ab && ab.vacant)) skins.paintAround(ctx, { cx, cy, rx, ry, pose: p, motion: core.motion, lowPower, lids: gooK < 1 ? lids : null, alpha: (1 - m) * (ab ? 1 - ab.k : 1) });      // 9.2: a skin that does not stay inside its own outline
     if (li) EyesLivingUI.front(ctx, { cx, cy, rx, ry, pose: p, gx, gy, t, away: glassOut || !!br || !!(ab && ab.k > 0.02), sat: window.EyesAbility && EyesAbility.moon ? EyesAbility.moon() : null, rain: !!(EyesGlass.raining && EyesGlass.raining()) });
     eyeDive.paint(ctx, t, diveHome, diveSize, (intensity, alpha) => color(v, intensity, alpha));
     if (groove && !(ab && ab.k > 0.5))
@@ -888,10 +892,12 @@
     if (window.EyesGlass && EyesGlass.running) EyesGlass.render(t);
     if (br && eyeP) EyesBreach.render(ctx, (c, lit) => {
       const u = br.m, P = eyeP, q = P.pose;
-      (window.EyesGlass && EyesGlass.running ? EyesGlass.home : HavenRender.paintEye)(c, { ...P, lit, cx: mix(P.cx, br.x, u), cy: mix(P.cy, br.y, u),
+      const Q = { ...P, lit, cx: mix(P.cx, br.x, u), cy: mix(P.cy, br.y, u),
         pose: { ...q, tilt: mix(q.tilt, br.rot, u), sx: mix(q.sx, br.k * br.sx, u), sy: mix(q.sy, br.k * br.sy, u), glow: q.glow * mix(1, br.glow, u) },
         gaze: { x: mix(P.gaze.x, br.gx, u), y: mix(P.gaze.y, br.gy, u) }, pupilScale: P.pupilScale * mix(1, br.pupil, u), sleepDim: P.sleepDim * (1 - u),
-        lids: { upper: Math.max(mix(P.lids.upper, br.up, u), br.blink * u), lower: Math.max(mix(P.lids.lower, br.low, u), br.blink * 0.85 * u) } });
+        lids: { upper: Math.max(mix(P.lids.upper, br.up, u), br.blink * u), lower: Math.max(mix(P.lids.lower, br.low, u), br.blink * 0.85 * u) } };
+      (window.EyesGlass && EyesGlass.running ? EyesGlass.home : HavenRender.paintEye)(c, skins.gooey ? { ...Q, lids: { upper: 0, lower: 0 } } : Q);
+      skins.paintAround(c, { ...Q, motion: core.motion, lowPower: Q.lowPower });      // 9.2
     });
   }
   // 8.0 experiment: why he should be at home right now ('' = he may be through the glass). Classic never asks.
@@ -2551,6 +2557,7 @@
       schedule: () => schedule(), redraw: () => draw(now()), visible: () => visibility, blocked: () => glassBlocked(), quiet: () => quietHost.quiet(),
       motion: () => !!core.motion, gentle: () => !!core.gentle, low: () => !!(core.state.saver || core.state.battery <= 20), lite: () => pace.level, toast,
       goHome: () => { goHome(); if (core.asleep) core.touch(0, 0, now()); hushed = dismissMusic() || hushed; },
+      look: { get chosen() { return skins.chosen; }, set: (id) => skins.set(id), preview: (id) => skins.preview(id) },      // 9.2: the look a Gloop leaves behind
       hold: (on) => Haven.holdHome(on),
       changed: () => { if (volumeIris) volumeIris.sync(); if (hushed && !EyesBreach.active()) { hushed = false; setTimeout(() => { if (visibility && !panel && !EyesBreach.active() && core.state.media?.playing) restoreMusic(); }, 300); } }
     };

@@ -320,7 +320,7 @@ void main(){
   const HEX = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255);
   /** A dimension's day is a list of [hour, top, middle, low, light, how much day it is]. */
   const day = (rows) => rows.map((r) => [r[0], HEX(r[1]), HEX(r[2]), HEX(r[3]), HEX(r[4]), r[5]]);
-  const SKIN = { ember: [HEX('#5a2417'), 0.26], frost: [HEX('#2b5a7c'), 0.26], nebula: [HEX('#4a2a78'), 0.30] };
+  const SKIN = { ember: [HEX('#5a2417'), 0.26], frost: [HEX('#2b5a7c'), 0.26], nebula: [HEX('#4a2a78'), 0.30], gloop: [HEX('#1d5a5c'), 0.24] };
   function light(rows, hour, skin) {
     let i = 0; while (i < rows.length - 2 && hour >= rows[i + 1][0]) i++;
     const a = rows[i], b = rows[Math.min(i + 1, rows.length - 1)], k = b === a ? 0 : ease((hour - a[0]) / (b[0] - a[0])), L = { top: mix3(a[1], b[1], k), mid: mix3(a[2], b[2], k), low: mix3(a[3], b[3], k), sun: mix3(a[4], b[4], k), day: mix(a[5], b[5], k) }, s = SKIN[skin];

@@ -318,7 +318,7 @@
   function rgb() {
     try {
       let skin = 'original'; try { skin = JSON.parse(localStorage.getItem('haven.skin.material.v1')) || skin; } catch (e) {}
-      const K = { ember: [255, 140, 72], frost: [170, 220, 255], nebula: [186, 130, 255] }[skin];
+      const K = { ember: [255, 140, 72], frost: [170, 220, 255], nebula: [186, 130, 255], gloop: [104, 236, 212] }[skin];
       if (K) return K;
       // the glass is made of the same light as the iris; a dark iris still has to glow against the night
       const d = root.HavenDNA.dna(); let c = Array.isArray(d.accent) ? d.accent.slice(0, 3).map(Number) : root.HavenDNA.mapColor(111, 193, 202, d);

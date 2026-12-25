@@ -1,21 +1,24 @@
-/* EYES 9.1 · BREACH, what happens. Every moment is a small script that is stepped by the launcher's own frame: `yield` means
+/* EYES 9.2 · BREACH, what happens. Every moment is a small script that is stepped by the launcher's own frame: `yield` means
    "until the next frame". Nothing in here knows about touches, storage or the page. A scene that is dropped half way leaves
    nothing behind, because everything it changed is on the stage and the stage is thrown away.
 
    He never fights. He is a round thing with one good look, and whatever he looks at hard enough is there: a door that is not
    a door, a present, a net, a pair of cardboard glasses (breach-props.js). The Strays do the rest to themselves.
 
+   Six jokes for each of them: the first eight are in here, the rest in breach-gags.js. They are dealt like cards, so you see
+   all six before any comes back.
+
    notice → fracture → arrival → response → (the joke) → seal → tidy. st.phase says which. */
 'use strict';
 (function (root) {
-  const C = root.EyesBreachCore, A = root.EyesBreachArt, P = root.EyesBreachProps; if (!C || !A || !P || !root.EyesBreachStage) return;
+  const C = root.EyesBreachCore, A = root.EyesBreachArt, P = root.EyesBreachProps; if (!C || !A || !P || !root.EyesBreachStage || !root.EyesBreachGags) return;
   const { clamp, mix, smooth, out3, in2, in3, back, Spring, TAU } = C, PI = Math.PI, lin = (x) => x;
-  const GAGS = { scrapper: ['door', 'present', 'pinball'], mote: ['net', 'lamp'], gloop: ['feather', 'plunger'], wraith: ['stare'] }, last = {};
+  const GAGS = { scrapper: ['door', 'present', 'pinball', 'cape', 'peel', 'balloons'], mote: ['net', 'lamp', 'bubble', 'cups', 'mirror', 'nap'], gloop: ['feather', 'plunger', 'straw', 'pepper', 'freeze', 'cake'], wraith: ['stare', 'tickle', 'hands', 'lights', 'teddy', 'dandy'] }, seen = {};
 
   /** o: { kind:'show'|'fight', stray, gag, log, inp, tint:[r,g,b] } → { main: generator, away, run } */
   function direct(st, o) {
     const E = st.E, r = st.r, log = o.log, inp = o.inp, tasks = [], show = o.kind === 'show', H = () => ({ x: st.L.hx, y: st.L.hy }), ink = A.tone(o.tint || A.MINT, 0.25);
-    const gags = GAGS[o.stray] || [], fresh = gags.filter((g) => g !== last[o.stray]), gag = gags.includes(o.gag) ? o.gag : (fresh.length ? fresh : gags)[Math.floor(r() * (fresh.length || gags.length))]; if (!show) last[o.stray] = gag; st.gag = gag;
+    const gags = GAGS[o.stray] || [], had = seen[o.stray] || (seen[o.stray] = []); if (had.length >= gags.length) had.splice(0, had.length - 1); const fresh = gags.filter((g) => !had.includes(g)), gag = gags.includes(o.gag) ? o.gag : fresh[Math.floor(r() * fresh.length)]; if (!show && !had.includes(gag)) had.push(gag); st.gag = gag;
     const ph = (n) => { st.phase = n; }, fork = (g) => { tasks.push(g); return g; };
     const run = () => { for (let i = tasks.length - 1; i >= 0; i--) if (tasks[i] && tasks[i].next().done) tasks.splice(i, 1); };
     function* wait(s) { if (show) s *= 0.80; for (let t = 0; t < s; t += st.dt) yield; }
@@ -49,7 +52,7 @@
 
     // ================================================================ whoever it is
     function being(kind, R, q) { const X = st.X = Object.assign({ kind, x: st.K.x, y: st.K.y, R, dir: -st.side, look: { x: 0, y: 0 }, at: () => E, inside: true, rot: 0, sx: 1, sy: 1, walk: 0, run: 0, claw: 0.3, arm: 0, wide: 0, lid: 0, phase: 0, tph: 0, tw: 0, sq: new Spring(0, 20, 0.32), a: 1, t: 0, lamp: A.EMBER }, q); X.draw = (g, p) => { p.t = st.T + 3; p.sx = (1 + p.sq.x * 0.6) * (p.px || 1); p.sy = Math.max(0.08, 1 - p.sq.x) * (p.py || 1); A.DRAW[kind](g, p); }; X.step = (dt) => { X.sq.step(dt); const t = typeof X.at === 'function' ? X.at() : X.at, f = 1 - Math.exp(-dt * 9); if (t) { const dx = t.x - X.x, dy = t.y - X.y, d = Math.hypot(dx, dy) || 1; X.look.x = mix(X.look.x, dx / d, f); X.look.y = mix(X.look.y, dy / d, f); } X.phase = mix(X.phase, X.tph, f); X.wide = mix(X.wide, X.tw, f); X.walk += dt * X.run * 15; if (X.tick) X.tick(dt); }; return X; }
-    const mood = (n) => { const X = st.X; if (!X) return; [X.tph, X.tw] = { calm: [0, 0], glad: [0.95, 0.1], cross: [-0.85, 0], shock: [0, 1], shy: [0.4, 0] }[n] || [0, 0]; };
+    const mood = (n) => { const X = st.X; if (!X) return; [X.tph, X.tw] = { calm: [0, 0], glad: [0.95, 0.1], cross: [-0.85, 0], shock: [0, X.kind === 'wraith' ? 0.3 : 1], shy: [0.4, 0] }[n] || [0, 0]; };
     /** along an arc; e.g. thrown, hopping, tumbling */
     function* fly(b, x1, y1, s, h, spin = 0, e = lin) { const x0 = b.x, y0 = b.y, r0 = b.rot || 0; yield* tween(s, (u) => { b.x = mix(x0, x1, u); b.y = mix(y0, y1, u) - 4 * h * u * (1 - u); b.rot = r0 + spin * u; }, e); }
     const floorX = () => st.L.ground - (st.X ? st.X.R : 0);
@@ -79,7 +82,7 @@
     const stars = (who, R, d = 1.2) => st.add({ d, draw: (g, u) => { const p = who(); if (p) P.dizzy(g, p.x, p.y, R, Math.min(1, u * 8) * (1 - smooth((u - 0.75) * 4)), st.T); } }), overX = () => (st.X ? { x: st.X.x, y: st.X.y - st.X.R * 1.15 } : null), overE = () => ({ x: E.x, y: E.y - RE() * 0.98 });
 
     // ================================================================ your finger: a poke. It works on all of them, at any time
-    function* pokes() { for (;;) { if (inp.tap) { inp.tap = 0; const X = st.X; if (X) { helped('tap'); st.poke = (st.poke || 0) + 1; X.sq.v += 11; if (X.wob) X.wob = 7; const was = [X.tph, X.tw]; X.tph = 0; X.tw = 1; st.spark(X.x, X.y - X.R * 0.6, 7, { k: 'star', c: A.WHITE, v: 170, up: 60, r: 3 }); st.add({ k: 'pop', x: X.x, y: X.y, R: 34, c: A.WHITE, d: 0.25 }); stars(overX, X.R * 0.8, 0.9); yield* wait(0.45); if (st.X === X && X.tw === 1) [X.tph, X.tw] = was; } } yield; } }
+    function* pokes() { for (;;) { if (inp.tap) { inp.tap = 0; const X = st.X; if (X) { helped('tap'); st.poke = (st.poke || 0) + 1; X.sq.v += 11; if (X.wob) X.wob = 7; const was = [X.tph, X.tw]; const hit = X.kind === 'wraith' ? 0.35 : 1; X.tph = 0; X.tw = hit; st.spark(X.x, X.y - X.R * 0.6, 7, { k: 'star', c: A.WHITE, v: 170, up: 60, r: 3 }); st.add({ k: 'pop', x: X.x, y: X.y, R: 34, c: A.WHITE, d: 0.25 }); stars(overX, X.R * 0.8, 0.9); yield* wait(0.45); if (st.X === X && X.tw === hit) [X.tph, X.tw] = was; } } yield; } }
 
     // ================================================================ closing it
     function* seal(s = 0.55) {
@@ -110,7 +113,7 @@
       X.splay = 1; X.run = 3; X.y = floorX(); const r0 = X.rot; yield* tween(0.24, (u) => { X.rot = mix(r0, -s * TAU + -s * 0.42, u); X.x = x1 + s * 26 * u; }); const x2 = X.x; yield* tween(0.62, (u) => { X.x = x2 + s * 26 * u; X.rot = -s * TAU + Math.sin(u * 19) * 0.30 * (1 - u); X.splay = 1 - u * 0.6; }, lin); X.rot = 0; X.splay = 0; X.run = 0; X.flail = 0; X.sq.v += 4; mood('calm'); X.dir = -s; X.at = { x: X.x, y: X.y + 60 }; yield* wait(0.16); X.at = () => E; mood('shock'); yield* wait(0.32); mood('cross'); X.sq.v += 5; X.arm = 0; fork(tween(0.25, (u) => { X.arm = 0.6 * u; X.claw = 0.3 + 0.7 * u; }));
 
       const w = spot(); X.run = 1; yield* tween(0.35, (u) => { X.x = mix(X.x, w, u * 0.3); }); X.run = 0; log.place = 'by the dock'; X.flat = 0; X.px = X.py = 1;
-      yield* down(); yield* ({ door, present, pinball })[gag](X); log.gag = gag; yield* hooked();
+      yield* down(); yield* (more.scrapper[gag] || { door, present, pinball }[gag])(X); log.gag = gag; yield* hooked();
     }
     /** pawing at the ground. A poke in the middle of it and it falls over its own feet */
     function* windup(X, s = 0.85) { X.dir = Math.sign(E.x - X.x) || -st.side; mood('cross'); X.run = 1.6; const x0 = X.x, bk = clamp(X.x - X.dir * 26, X.R * 1.5, st.L.W - X.R * 1.5), p0 = st.poke || 0; for (let t = 0; t < s; t += st.dt) { X.x = mix(x0, bk, smooth(t / 0.5)) + Math.sin(t * 60) * 1.4 * smooth(t); X.arm = mix(0.4, 1, smooth(t / 0.4)); X.claw = 0.5 + 0.5 * Math.sin(t * 24); X.sq.to = 0.16 * smooth(t); if (r() < 0.25) st.spark(X.x - X.dir * 10, st.L.ground, 1, { k: 'dust', c: [255, 170, 130], v: 60, g: 0, r: 5 }); if ((st.poke || 0) > p0) { X.sq.to = 0; X.splay = 1; X.run = 0; yield* tween(0.2, (u) => { X.rot = X.dir * 1.3 * u; }, in2); thump(X.x, 0.6, A.EMBER); X.sq.v += 9; yield* wait(0.5); yield* tween(0.2, (u) => { X.rot = X.dir * 1.3 * (1 - u); }); X.splay = 0; break; } yield; } X.sq.to = 0; X.sq.v -= 6; X.run = 3; }
@@ -175,7 +178,7 @@
       // it helps itself
       st.speck = { x: E.x + s * L.size * 0.2, y: E.y - L.size * 0.2, s: 0.2, c }; face({ glow: 0.78, up: 0.06 }); yield* tween(0.42, (u) => { const q = st.speck; q.x = mix(E.x + s * L.size * 0.2, X.x, u); q.y = mix(E.y - L.size * 0.2, X.y, u); q.s = 0.4 + 0.9 * Math.sin(PI * u * 0.7); }); st.speck = null; hold(); X.sq.v += 4; st.hitEye(s, -0.3, 0.12, c); yield* wait(0.12); eye(0, 0); blink(); yield* wait(0.32); eye(-0.7, 0.5); yield* wait(0.22);
 
-      ph('response'); watch(atX); face({ pupil: 1.15 }); const s0 = st.poke || 0, poked = () => (st.poke || 0) > s0; const early = yield* ({ net, lamp })[gag](X, { flit, poked, c, R1 }); log.gag = gag;
+      ph('response'); watch(atX); face({ pupil: 1.15 }); const s0 = st.poke || 0, poked = () => (st.poke || 0) > s0; const early = yield* (more.mote[gag] || { net, lamp }[gag])(X, { flit, poked, c, R1 }); log.gag = gag;
       if (early) { X.speck = 0; st.speck = { x: X.x, y: X.y, s: 1, c }; mood('shock'); X.sq.v += 5; const y0 = X.y; yield* tween(0.55, (u) => { st.speck.y = mix(y0, Math.min(L.ground - 10, y0 + 150), u); }, in2); st.press(st.speck.x, 0.2); X.at = () => st.speck || E; yield* wait(0.35); mood('shy'); }
       if (!st.speck && X.speck) { X.at = () => E; yield* flit(E.x + s * (RE() * 1.3 + 8), E.y - 8, 0.8, 14); mood('shy'); yield* wait(0.32); X.speck = 0; st.speck = { x: X.x, y: X.y, s: 1, c }; }
       const p = { x: st.speck.x, y: st.speck.y }; watch(() => st.speck || atX()); yield* tween(0.55, (u) => { const q = st.speck; q.x = mix(p.x, E.x, u); q.y = mix(p.y, E.y, u) - 34 * Math.sin(PI * u); q.s = 1 - 0.5 * u; }); st.speck = null; st.spark(E.x, E.y, 12, { k: 'star', c, v: 150, g: -30 }); E.sq.v += 6; face({ glow: 1.35, low: 0.30, up: 0.05 }); watch(atX); yield* wait(0.2);
@@ -218,7 +221,7 @@
       st.side = Math.sign(q.x - L.W / 2) || s; const d = st.side; yield* down(inX(q.x - d * (q.r + RE() * 1.9))); watch(q); face({ pupil: 0.6, up: 0.14, low: 0.10 }); yield* wait(0.18);
       // hitting it: like hitting soup
       E.on = false; const e = { x: E.x, y: E.y }, m = Math.hypot(q.x - e.x, q.y - e.y) || 1, ux = (q.x - e.x) / m, uy = (q.y - e.y) / m; E.sq.to = 0.24; yield* wait(0.16); E.sq.to = 0; E.sq.v = -6; yield* tween(0.20, (u) => { E.x = mix(e.x, q.x - ux * RE() * 0.75, u); E.y = mix(e.y, q.y - uy * RE() * 0.75, u); }, in2); X.wob = 9; E.sq.v += 6; st.spark(q.x, q.y, 8, { c: A.JELLY, v: 160 }); yield* tween(0.30, (u) => { q.r = R * 1.25 * (1 + 0.10 * Math.sin(PI * u)); E.x += ux * 14 * st.dt; }); X.wob = 12; mood('glad'); face({ pupil: 1.3, up: -0.2 }); const far = inX(e.x - d * L.W * 0.35); yield* hop(far, 0.42, 50, { quick: true, spin: -d, hard: 0.8 }); yield* you(0.35);
-      const p0 = st.poke || 0; yield* ({ feather, plunger })[gag](X, { p, q, b, R, d, pull, p0 }); log.gag = gag; st.X = null; if (a.star) a.gone = 1; if (b.star) b.gone = 1; yield* seal();
+      const p0 = st.poke || 0; yield* (more.gloop[gag] || { feather, plunger }[gag])(X, { p, q, b, R, d, pull, p0 }); log.gag = gag; st.X = null; if (a.star) a.gone = 1; if (b.star) b.gone = 1; yield* seal(); if (o.prize) yield* prize();
     }
     /** the icon comes out, turns over once and lands where it lives */
     function* spat(i, d) { if (!i.ox) return; i.held = true; const x0 = i.ox.x, y0 = i.oy.x; yield* tween(0.62, (u) => { i.ox.x = mix(x0, 0, u) + d * 60 * Math.sin(PI * u); i.oy.x = mix(y0, 0, u) - 96 * Math.sin(PI * u); i.rot.x = d * TAU * u; i.sc.x = -0.12 * (1 - u); }, lin); for (const z of [i.ox, i.oy, i.rot, i.sc]) { z.x = z.to = 0; z.v = 0; } i.held = false; st.kick(i, 0, 190, 5, -3); i.rot.to = 0.14 * d; if (!i.star) st.bent = i; }
@@ -252,6 +255,11 @@
       fork(open(1, 1.5, smooth)); fork(tween(1.6, (u) => { for (const h of hs) { h.x = k.x + h.d * k.len * mix(0.34, 0.46, u); } X.y = mix(k.y + R * 1.5, k.y + R * 0.12, u); })); for (let n = 0; n < 5; n++) { for (const i of st.icons) if (Math.abs(i.y - k.y) < k.len * 0.6) st.kick(i, (i.x - k.x) * 0.5, r.in(-60, 60), r.in(-3, 3)); yield* wait(0.3); } X.tc = 0.35; X.at = () => E; yield* wait(0.55); X.tc = 0;
 
       yield* down(L.W / 2); watch(atX); face({ pupil: 0.6, up: -0.1 }); yield* wait(0.3);
+      if (gag !== 'stare') {
+        const m = { R, hs, k, home: hs.map((h) => ({ x: h.x, y: h.y, s: h.s, rot: h.rot, c: h.c })), reach: function* (h, x, y, sc, rot, c, t, e = smooth) { const a = { x: h.x, y: h.y, s: h.s, r: h.rot, c: h.c }; yield* tween(t, (u) => { h.x = mix(a.x, x, u); h.y = mix(a.y, y, u); h.s = mix(a.s, sc, u); h.rot = mix(a.r, rot, u); h.c = mix(a.c, c, u); }, e); } }; wob = 0; yield* more.wraith[gag](X, m); log.gag = gag;
+        // back down into the dark, and the hands after it
+        ph('seal'); watch(atX); X.tc = 0; const y0 = X.y, R0 = X.R, s0 = X.slit || 0, q = m.keep; for (const h of hs) { const a = { x: h.x, y: h.y, s: h.s }; fork(tween(0.75, (u) => { h.x = mix(a.x, k.x + h.d * k.len * 0.16, u); h.y = mix(a.y, k.y + 14, u); h.s = mix(a.s, R * 0.06, u); h.a = 1 - clamp(u * 1.6 - 0.6); }, in2)); } yield* tween(0.95, (u) => { X.y = mix(y0, k.y + R * 1.6, u); X.R = mix(R0, R * 0.8, u); X.slit = s0 * (1 - u); if (q) { if (q.y != null) q.y = mix(q.y, X.y + (m.keepDy || 0), 0.5); q.a = 1 - clamp(u * 2 - 1); } }, in2); st.X = null; drop1(paint); if (q && !m.after) drop1(q.f); if (m.after) yield* m.after(); yield* seal(0.6); if (E.k !== K0) E.k = K0; return;
+      }
       // one finger. He is round, so it goes on from there
       const h = hs[s > 0 ? 0 : 1], o1 = { x: h.x, y: h.y, s: h.s, rot: h.rot }, reach = function* (x, y, sc, rot, c, t, e = smooth) { const a = { x: h.x, y: h.y, s: h.s, r: h.rot, c: h.c }; yield* tween(t, (u) => { h.x = mix(a.x, x, u); h.y = mix(a.y, y, u); h.s = mix(a.s, sc, u); h.rot = mix(a.r, rot, u); h.c = mix(a.c, c, u); }, e); }, big = R * 0.34, top = L.ground - RE() * 2 - big * 1.05, up = Math.max(k.y + R * 0.95, top - L.H * 0.17); watch(h); yield* reach(E.x, up, big, PI / 2, 0.30, 0.85); yield* wait(0.18); wob = 0;
       for (let n = 0; n < 5; n++) { const hard = n === 4 ? 1.3 : 0.75, x1 = E.x; yield* tween(0.11, (u) => { h.y = mix(up, top, u); }, in2); E.sq.v += 11; st.press(E.x, hard); st.buzz(12); if (!n) { face({ pupil: 0.45, up: -0.25 }); X.tc = 0.3; } if (n === 4) break; E.on = false; const y1 = up + big * 0.95 + RE(); fork(tween(0.17, (u) => { h.y = mix(top, up, u); }, out3)); yield* tween(0.19, (u) => { E.y = mix(low(), y1, u); }, out3); if (n === 1) eye(0, 0); yield* tween(0.15, (u) => { E.y = mix(y1, low(), u); E.x = mix(x1, x1, u); }, in2); E.on = true; E.sq.v += 9; st.press(E.x, 0.7); mood('glad'); }
@@ -271,11 +279,18 @@
       if (inp.pinch) { inp.pinch = 0; helped('pinch'); } st.crack.open = 0; st.sealing = null; b.cy = 10; yield* wait(0.08); b.cy = 0; st.buzz(12); fork((function* () { const g1 = st.crack.grow, l1 = st.crack.light; yield* tween(0.3, (u) => { st.crack.grow = g1 * (1 - u); st.crack.light = l1 * (1 - u); }); st.K = null; })()); b.rat = 1; yield* tween(0.24, (u) => { b.u = 1 - u; }, in2); poof(k.x, b.y, 14, w * 0.7); yield* tween(0.2, (u) => { b.a = 1 - u; }); drop1(sheet); log.gag = 'stare';
     }
 
+    /** The first Gloop leaves a drop of itself behind. He tries it on. (o.prize says it is his from the moment it lands.) */
+    function* prize() {
+      ph('prize'); const L = st.L, q = { x: E.x + st.side * 26, y: L.top + 70, r: L.U * 0.34, s: 1 }, f = draw((g, T) => A.gloop(g, { p: q, t: T, look: { x: 0, y: 0 }, wob: 1.6 })); q.y = Math.max(q.y, L.H * 0.18); eye(0, 0); face({}); yield* wait(0.2); const y0 = q.y, x0 = q.x; watch(q); face({ pupil: 1.2, up: -0.15 }); yield* tween(0.62, (u) => { q.x = mix(x0, E.x, u); q.y = mix(y0, E.y - RE() * 0.9, u * u); }, lin);
+      drop1(f); o.prize(); o.wear(true); E.sq.v += 15; st.buzz(26); st.pause(0.05); st.spark(E.x, E.y - RE() * 0.6, 20, { k: 'star', c: A.JELLY, v: 230, r: 3 }); st.add({ k: 'shock', x: E.x, y: E.y, R: RE() * 2.2, c: A.JELLY, d: 0.5, flat: 0.9 }); face({ pupil: 1.4, up: -0.25 }); eye(0, 0); yield* wait(0.55); blink(); yield* wait(0.25);
+      // well, look at that
+      eye(-0.9, 0.5); E.rot = -0.12; yield* wait(0.4); eye(0.9, 0.5); E.rot = 0.12; yield* wait(0.4); E.rot = 0; eye(0, 0); const k0 = E.k; yield* tween(0.45, (u) => { E.k = mix(k0, k0 * 1.5, u); }, back); face({ low: 0.28, glow: 1.2 }); for (let n = 0; n < 3; n++) { E.sq.v += 9; yield* wait(0.30); } yield* boing(2, 24); yield* wait(0.5); yield* tween(0.22, (u) => { E.rot = 0.16 * Math.sin(u * 34) * (1 - u); }, lin); E.rot = 0; o.wear(false); poof(E.x, E.y, 18, 60); st.spark(E.x, E.y, 14, { k: 'star', c: A.JELLY, v: 260 }); fork(tween(0.3, (u) => { E.k = mix(k0 * 1.5, k0, u); })); yield* wait(0.45); log.look = true;
+    }
     /** Reduced motion: the same visitor, with nobody thrown anywhere. Things open, glow, wait and close. */
     function* calm() {
       ph('notice'); place(); const k = st.K, L = st.L, c = st.crack; yield* tween(0.6, (u) => { E.m = u; c.light = 0.8 * u; }); watch({ x: k.x, y: k.y }); ph('fracture'); yield* tween(1.4, (u) => { c.grow = 1.6 * u; }); ph('arrival'); fork(tween(1.2, (u) => { c.open = 0.85 * u; }));
       const X = being(o.stray, o.stray === 'wraith' ? Math.min(L.W * 0.32, 150) : L.U * 1.0, { lamp: A.MINT }); X.a = 0; if (o.stray === 'gloop') Object.assign(X, { p: { x: k.x, y: k.y, r: L.U * 0.8 } }); if (o.stray === 'wraith') X.y = k.y + X.R * 0.2; yield* tween(1.2, (u) => { X.a = u; }); mood('shy'); yield* wait(0.8);
-      ph('response'); const x0 = E.x, y0 = E.y, g0 = Math.min(1, L.size * 0.9 / (Math.hypot(k.x - x0, k.y - y0) || 1)); yield* tween(1.0, (u) => { E.x = mix(x0, x0 + (k.x - x0) * 0.35 * g0, u); E.y = mix(y0, y0 + (k.y - y0) * 0.35 * g0, u); E.k = mix(1, 0.8, u); }); yield* wait(0.5); blink(); yield* wait(0.8);
+      ph('response'); const x0 = E.x, y0 = E.y, g0 = Math.min(1, L.size * 0.9 / (Math.hypot(k.x - x0, k.y - y0) || 1)); yield* tween(1.0, (u) => { E.x = mix(x0, x0 + (k.x - x0) * 0.35 * g0, u); E.y = mix(y0, y0 + (k.y - y0) * 0.35 * g0, u); E.k = mix(1, 0.8, u); }); yield* wait(0.5); blink(); yield* wait(0.8); if (o.prize) o.prize();
       mood('glad'); if (X.kind === 'wraith') yield* tween(1.2, (u) => { X.slit = u; }); yield* wait(1.0); yield* tween(1.0, (u) => { X.a = 1 - u; }); st.X = null; ph('seal'); yield* tween(1.1, (u) => { c.open = 0.85 * (1 - u); }); yield* tween(0.8, (u) => { c.grow = 1.6 * (1 - u); c.light = 0.8 * (1 - u); }); st.K = null; ph('tidy');
       const x1 = E.x, y1 = E.y, k1 = E.k; eye(0, 0); yield* tween(1.0, (u) => { E.x = mix(x1, L.hx, u); E.y = mix(y1, L.hy, u); E.k = mix(k1, 1, u); }); blink(); yield* wait(0.4); yield* tween(0.4, (u) => { E.m = 1 - u; }); ph('idle');
     }
@@ -284,6 +299,7 @@
       tasks.length = 0; ph('tidy'); st.stop = 0; const X = st.X, c = st.crack, o0 = c.open, g0 = c.grow, l0 = c.light; st.over = []; st.under = []; st.speck = null; st.sealing = null; E.on = false; E.sq.to = 0; for (const i of st.icons) { i.held = false; i.ox.to = i.oy.to = i.rot.to = i.sc.to = 0; } if (X) st.spark(X.x, X.y, 10, { k: 'star', c: X.lamp, v: 130, g: 0 }); eye(0, 0); face({});
       yield* tween(0.34, (u) => { if (X) X.a = 1 - u; c.open = o0 * (1 - u); }); st.X = null; const e = { x: E.x, y: E.y, k: E.k, rot: Math.atan2(Math.sin(E.rot), Math.cos(E.rot)) }; yield* tween(0.42, (u) => { E.x = mix(e.x, st.L.hx, u); E.y = mix(e.y, st.L.hy, u); E.k = mix(e.k, 1, u); E.rot = e.rot * (1 - u); c.grow = g0 * (1 - u); c.light = l0 * (1 - u); }); st.K = null; yield* tween(0.16, (u) => { E.m = 1 - u; }); ph('idle');
     }
+    const more = root.EyesBreachGags({ st, E, r, log, ink, K0, fork, wait, tween, eye, watch, atX, blink, face, draw, drop1, mood, fly, hop, land, roll, boing, down, you, sketch, poof, thump, pow, stars, overX, overE, RE, low, inX, floorX, windup, thrown, spat, open });
     function* main() { if (st.calm) { yield* calm(); return; } fork(pokes()); yield* notice(); yield* fracture(); yield* ({ scrapper, mote, gloop, wraith })[o.stray](); yield* tidy(); }
     return { main: main(), away, run, tasks };
   }

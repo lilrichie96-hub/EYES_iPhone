@@ -2452,6 +2452,98 @@ html[data-skin='nebula'] button:focus-visible,
 html[data-skin='nebula'] select:focus-visible {
   outline-color: #c8b3ed;
 }
+/* 9.2: Gloop */
+html[data-skin='gloop'] {
+  --skin-accent: #8fdccd;
+  --skin-deep: #0b3027;
+  --skin-glow: #87e0c9;
+  --skin-line: #3b645a;
+  --skin-tint: #bce8de;
+  --line: #26423b;
+}
+html[data-skin='gloop'] #home {
+  background: radial-gradient(ellipse at 50% 49%, #09201a 0%, #061411 64%, #050e0c 100%);
+}
+html[data-skin='gloop'] .wordmark,
+html[data-skin='gloop'] .dayline,
+html[data-skin='gloop'] #battery {
+  color: #9abeb5;
+}
+html[data-skin='gloop'] .icon-button,
+html[data-skin='gloop'] #drawerOpen,
+html[data-skin='gloop'] .upmark {
+  color: #9cc4bb;
+  border-color: #9cc4bb;
+}
+html[data-skin='gloop'] .sheet {
+  background: #0a1c17;
+}
+html[data-skin='gloop'] .eye-clear-panel {
+  border-color: #538d7e66;
+  background: linear-gradient(145deg, #0d2821f5, #071f18fa);
+  box-shadow:
+    0 18px 50px #0008,
+    0 0 23px #70dac015;
+}
+html[data-skin='gloop'] .iris-shortcut {
+  border-color: #8ce1cc59;
+  background: #0c2620e9;
+  color: #b7e6db;
+  box-shadow: 0 0 14px #81d3bf1a;
+}
+html[data-skin='gloop'] .iris-shortcut.selected {
+  background: #194138;
+  border-color: #acf8e5bd;
+  color: #f8fffd;
+}
+html[data-skin='gloop'] .constellation-node {
+  border-color: #7dbdae57;
+  background: radial-gradient(ellipse at 43% 14%, #264a41b8, #08211bdd 80%);
+  box-shadow:
+    0 0 24px #5cccaf1b,
+    0 12px 25px #0009,
+    inset 0 0 18px #94f9df10;
+}
+html[data-skin='gloop'] .folder-preview {
+  --folder-accent: #86d5c1;
+  border-color: #62ad9a76;
+  background: linear-gradient(145deg, #143c32, #0c241e 83%);
+}
+html[data-skin='gloop'] #notice {
+  background: #0d2f26ce;
+  box-shadow: 0 0 18px #87e0c920;
+  border: 1px solid #62aa9853;
+}
+html[data-skin='gloop'] #noticeApp,
+html[data-skin='gloop'] .link-connection,
+html[data-skin='gloop'] #musicFocusEyebrow {
+  color: #a6ddcf;
+}
+html[data-skin='gloop'] .manage-shortcuts,
+html[data-skin='gloop'] .setting select,
+html[data-skin='gloop'] .shortcut-settings button {
+  border-color: #3b675c;
+  color: #c1e4db;
+  background-color: #112d26;
+}
+html[data-skin='gloop'] .link-three button {
+  border-color: #6fc0ac56;
+  background: radial-gradient(ellipse at 50% 20%, #295a4e70, #0b2922ba);
+}
+html[data-skin='gloop'] .link-three button:first-child > span {
+  color: #cafcef;
+}
+html[data-skin='gloop'] .home-app.drop-target,
+html[data-skin='gloop'] .dock-app.drop-target {
+  background: #35665a69;
+  border-color: #b3f4e3;
+  box-shadow: 0 0 15px #7bdac233;
+}
+html[data-skin='gloop'] .setting:focus-visible,
+html[data-skin='gloop'] button:focus-visible,
+html[data-skin='gloop'] select:focus-visible {
+  outline-color: #b6eadd;
+}
 @media (max-width: 390px) {
   .skin-setting select {
     min-width: 101px;
@@ -2698,6 +2790,9 @@ html[data-skin='frost'] .tip-bubble {
 }
 html[data-skin='nebula'] .tip-bubble {
   background: #352a55;
+}
+html[data-skin='gloop'] .tip-bubble {
+  background: #1f4a4a;
 }
 
 /* Easier pairing */

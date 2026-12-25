@@ -1,4 +1,4 @@
-/* EYES 9.1 · BREACH, the part the launcher talks to.
+/* EYES 9.2 · BREACH, the part the launcher talks to.
 
    launcher.js asks a few small questions a frame:
      before(t)        may something begin, or must it stop, before anybody draws      active()   is something going on
@@ -22,6 +22,14 @@
   const haptics = () => { try { const p = JSON.parse(localStorage.getItem('eyes.iris.v1')); return !p || p.haptics !== false; } catch (e) { return true; } };
   const now = () => (root.__breachNow ? root.__breachNow() : Date.now());
 
+  // ------------------------------------------------------------------ the look a Gloop leaves behind
+  // Earned by dealing with one, on this phone. { v: 1, gloop: when he tried it on, was: what he wore before }. Dealing with one in 9.1 counts.
+  const LOOK = 'eyes.breach.look.v1', looks = () => { try { const v = JSON.parse(localStorage.getItem(LOOK)); return v && v.v === 1 ? v : null; } catch (e) { return null; } }, met = () => { try { const b = JSON.parse(localStorage.getItem(C.BOOK)); return !!b && Object.values(b.eyes || {}).some((l) => Array.isArray(l) && l.some((e) => /^A Gloop /.test((e && e.text) || ''))); } catch (e) { return false; } };
+  const earned = () => { const l = looks(); return !!(l && l.gloop) || met(); }, chosen = () => { try { return host.look.chosen; } catch (e) { return 'original'; } }, tryOn = (on) => { try { if (host && host.look) host.look.preview(on ? 'gloop' : null); } catch (e) {} };
+  function earn() { try { const l = looks() || { v: 1 }; if (!l.gloop) { l.gloop = now(); localStorage.setItem(LOOK, JSON.stringify(l)); } } catch (e) {} option(); }
+  function wear(on) { if (!host || !host.look || (on && !earned())) return false; const l = looks() || { v: 1 }; if (on) { if (chosen() !== 'gloop') l.was = chosen(); } try { localStorage.setItem(LOOK, JSON.stringify(l)); } catch (e) {} return host.look.set(on ? 'gloop' : l.was && l.was !== 'gloop' ? l.was : 'original'); }
+  function option() { const p = $('skinStyle'), q = p && p.querySelector('option[value="gloop"]'); if (!q) return; const ok = earned(); q.disabled = !ok; q.textContent = ok ? 'Gloop' : 'Gloop (locked)'; }
+
   // ------------------------------------------------------------------ beginning and ending
   /** o: { kind: 'show'|'fight', stray, gag, demo, auto, seed }.  True when it has begun. */
   function begin(o) {
@@ -32,20 +40,20 @@
       const st = G0.create({ seed, low: host.low() || (navigator.deviceMemory && navigator.deviceMemory <= 2) || host.lite() > 1, calm: still || host.gentle(), gentle: () => host.gentle(), lite: () => host.lite(), buzz: (p) => { if (haptics() && !o.auto && !still) try { navigator.vibrate && navigator.vibrate(p); } catch (e) {} } });
       const log = { stray: o.stray || '', name, help: [], place: '' }, inp = { tap: 0, pinch: 0 }, tint = root.HavenDNA && HavenDNA.mapColor ? HavenDNA.mapColor(111, 193, 202, D).map(Math.round) : [111, 193, 202];
       S = { id: seed.toString(36) + '-' + now().toString(36), at: ms(), last: 0, o, st, log, inp, demo, still, leaving: false, ui: null };
-      S.show = Sc.direct(st, { kind: o.kind, stray: o.stray, gag: o.gag, log, inp, tint }); S.main = S.show.main; settle = null;
+      S.show = Sc.direct(st, { kind: o.kind, stray: o.stray, gag: o.gag, log, inp, tint, prize: o.stray === 'gloop' && !demo && !(looks() || {}).gloop ? () => { S.won = true; earn(); } : null, wear: tryOn }); S.main = S.show.main; settle = null;
       controls(); stats.begun++; if (o.auto) { stats.auto++; write((prefs = C.came(read(), now(), o.stray === 'wraith'))); } host.changed(); if (still) stillLife(S); host.schedule(); return true;
     } catch (e) { fault(e); return false; }
   }
   function drop(why, still) {
-    const s = S; if (!s) return; S = null; lastWhy = why; const E = s.st.E, m = E.m; settle = !still && m > 0.01 && host.motion() ? { x: (E.x - s.st.L.hx) * m, y: (E.y - s.st.L.hy) * m, k: mix(1, E.k, m), at: ms(), dur: 230 } : null; if (why !== 'done') stats.stopped++;
+    const s = S; if (!s) return; S = null; lastWhy = why; tryOn(false); const E = s.st.E, m = E.m; settle = !still && m > 0.01 && host.motion() ? { x: (E.x - s.st.L.hx) * m, y: (E.y - s.st.L.hy) * m, k: mix(1, E.k, m), at: ms(), dur: 230 } : null; if (why !== 'done') stats.stopped++;
     try { if (s.ui) s.ui.remove(); } catch (e) {} s.ui = null; clearTimeout(s.timer); try { s.st.dispose(); } catch (e) {} s.main = s.show = null; quietFor = 0; rolled = true; if (host) { host.changed(); if (host.visible()) host.schedule(); }
   }
   function finished() {
-    const s = S; if (!s) return; const whole = !s.leaving; if (whole) { stats.done++; if (s.o.kind === 'fight' && !s.demo) { const t = C.memory(s.log, C.rng(s.st.r() * 1e9)); s.text = t; C.note(localStorage, dna(), s.id, now(), t); } } S.last = 0; drop('done', true);
+    const s = S; if (!s) return; const whole = !s.leaving; if (whole) { stats.done++; if (s.o.kind === 'fight' && !s.demo) { const t = C.memory(s.log, C.rng(s.st.r() * 1e9)); s.text = t; C.note(localStorage, dna(), s.id, now(), t); } } S.last = 0; const won = whole && s.won; drop('done', true); if (won && host.toast) host.toast('New look: Gloop. Put it on in Play, Breach.');
   }
   function fault(e) { const w = String((e && e.message) || e).slice(0, 160); faults.push(w); if (faults.length > 5) faults.shift(); try { console.warn('breach: ' + w); } catch (x) {} if (S) drop('fault'); }
   /** Dismissed: they go, the glass closes, he comes home. */
-  function leave(why) { if (!S) return false; if (S.leaving || S.still) { drop(why); return true; } S.leaving = true; lastWhy = why; S.main = S.show.away(); if (S.ui) S.ui.classList.add('br-going'); host.schedule(); return true; }
+  function leave(why) { if (!S) return false; tryOn(false); if (S.leaving || S.still) { drop(why); return true; } S.leaving = true; lastWhy = why; S.main = S.show.away(); if (S.ui) S.ui.classList.add('br-going'); host.schedule(); return true; }
   /** Motion is off: three quiet pictures instead, and no clock of ours running between them. */
   function stillLife(s) { const go = (n) => { if (S !== s) return; if (host.motion()) { drop('motion'); return; } try { if (n > 2) { drop('done', true); host.redraw(); return; } const to = [4.6, 8.2, 11.2][n]; for (let i = 0; i < 400 && s.st.T < to && s.main; i++) advance(s, 0.05); if (S === s) host.redraw(); } catch (e) { fault(e); return; } s.timer = setTimeout(() => go(n + 1), 2400); }; const wait = (n) => { if (S !== s) return; void n; go(0); }; s.timer = setTimeout(() => wait(0), 0); }
 
@@ -92,7 +100,7 @@
     const k = st.phase === 'seal' ? st.K : null; if (!k) s.seamAt = null; else if (!s.seamAt) { const n = k.spine.length, l = k.spine.map((q, i) => [q, Math.abs(i - (n - 1) / 2)]).sort((p, q) => p[1] - q[1]).map((p) => p[0]); for (const R of [44, 34]) { const q = l.find((q) => st.free(q.x, q.y, R, false)); if (q) { s.seamAt = [q.x, q.y, R]; break; } } } const z = s.seamAt || [0, 0, 34]; show(s.seam, z[0], z[1], z[2], !!s.seamAt, false);
   }
   // ------------------------------------------------------------------ the page in Play
-  const say = { mote: ['Mote', 'Borrows a little light. Gives it back.'], scrapper: ['Scrapper', 'An iris that shattered and got up.'], gloop: ['Gloop', 'A pupil that spilled. Likes your icons.'], wraith: ['Wraith', 'Totality. Wants a staring contest.'] }, MODE = { off: ['Off', 'Nothing comes, not even when asked.'], summon: ['Summon only', 'Only when you ask, here in Play.'], rare: ['Rare', 'At most one visitor a day, while Home is resting.'], living: ['Living World', 'Up to three a day, at least two hours apart.'] };
+  const say = { mote: ['Mote', 'Borrows a little light. Gives it back.'], scrapper: ['Scrapper', 'An iris that shattered and got up.'], gloop: ['Gloop', 'A pupil that spilled. Likes your icons.'], wraith: ['Wraith', 'Totality. Shy, really.'] }, MODE = { off: ['Off', 'Nothing comes, not even when asked.'], summon: ['Summon only', 'Only when you ask, here in Play.'], rare: ['Rare', 'At most one visitor a day, while Home is resting.'], living: ['Living World', 'Up to three a day, at least two hours apart.'] };
   function portrait(k) { const c = el('canvas', 'br-pic'), d = 2, n = 74; c.width = c.height = n * d; const g = c.getContext('2d'); g.scale(d, d); g.translate(n / 2, n / 2); const P = { t: 1.3, look: { x: 0.6, y: 0.5 } }; try { if (k === 'gloop') A.gloop(g, Object.assign(P, { p: { x: 0, y: 2, r: 24 } })); else A.DRAW[k](g, Object.assign(P, { x: k === 'scrapper' ? -4 : 0, y: k === 'wraith' ? 2 : 3, R: { mote: 18, scrapper: 17, wraith: 19 }[k] })); } catch (e) {} return c; }
   function open() {
     if (sheet) return true; if (!host || !dna()) return false; prefs = read(); const p = (sheet = el('div', '')); p.id = 'eyesBreach'; p.setAttribute('role', 'dialog'); p.setAttribute('aria-modal', 'true'); p.setAttribute('aria-labelledby', 'brTitle'); const back = document.activeElement; p.returnTo = back;
@@ -101,6 +109,7 @@
     const first = el('button', 'br-go', 'Show me'); first.type = 'button'; first.onclick = () => go({ kind: 'show', stray: 'scrapper', gag: 'door', demo: true, seed: 90 }); body.append(first);
     body.append(el('h3', '', 'Invite a Stray'));
     const sg = el('div', 'br-grid'); for (const id of STRAYS) { const b = el('button', 'br-card br-stray'); b.type = 'button'; b.dataset.stray = id; b.append(portrait(id), el('b', '', say[id][0]), el('small', '', say[id][1])); b.onclick = () => go({ kind: 'fight', stray: id }); sg.append(b); } body.append(sg, el('p', 'br-note', `Nobody gets hurt and nothing is lost. ${name} handles it. You can poke them.`));
+    const lk = el('div', 'br-modes br-look'), lb = el('button', ''), ls = el('small', ''), lsync = () => { const ok = earned(), on = chosen() === 'gloop'; lb.disabled = !ok; lb.setAttribute('aria-pressed', String(on)); ls.textContent = !ok ? `Locked. ${name} has to deal with a Gloop first.` : on ? `${name} is wearing it. Tap to take it off.` : `Tap and ${name} wears it.`; }; lb.type = 'button'; lb.append(portrait('gloop'), el('b', '', 'Gloop look'), ls); lb.onclick = () => { wear(chosen() !== 'gloop'); lsync(); }; lsync(); lk.append(lb); body.append(lk);
     body.append(el('h3', '', 'When they come')); const modes = el('div', 'br-modes'); modes.setAttribute('role', 'radiogroup'); modes.setAttribute('aria-label', 'When they come'); const sync = () => { for (const b of modes.children) b.setAttribute('aria-checked', String(b.dataset.mode === prefs.mode)); const off = prefs.mode === 'off'; for (const b of p.querySelectorAll('.br-go, .br-card')) b.disabled = off; p.classList.toggle('br-off', off); }; for (const m of C.MODES) { const b = el('button', ''); b.type = 'button'; b.setAttribute('role', 'radio'); b.dataset.mode = m; b.append(el('b', '', MODE[m][0]), el('small', '', MODE[m][1])); b.onclick = () => { set({ mode: m }); if (m === 'off' && S) drop('off'); quietFor = 0; sync(); }; modes.append(b); } body.append(modes);
     p.append(top, body); for (const k of ['pointerdown', 'pointerup', 'touchstart', 'click', 'wheel']) p.addEventListener(k, (e) => e.stopPropagation(), { passive: true }); p.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); close(); } }); document.body.append(p); sync(); try { host.hold(true); } catch (e) {} first.focus({ preventScroll: true }); return true;
   }
@@ -108,14 +117,14 @@
   const backKey = () => (sheet ? close() : S ? leave('back') : false);
 
   function init(h) {
-    host = h; const note = () => { touchedAt = ms(); }; document.addEventListener('pointerdown', note, { capture: true, passive: true }); document.addEventListener('keydown', () => { touchedAt = ms(); }, { capture: true, passive: true });
+    host = h; option(); const note = () => { touchedAt = ms(); }; document.addEventListener('pointerdown', note, { capture: true, passive: true }); document.addEventListener('keydown', () => { touchedAt = ms(); }, { capture: true, passive: true });
     // away or back: nothing is owed and nothing is waiting
     document.addEventListener('visibilitychange', () => { touchedAt = ms(); quietFor = 0; rolled = false; settle = null; if (document.hidden) { if (S) drop('hidden', true); if (sheet) close(); } }); root.addEventListener('pagehide', () => { if (S) drop('hidden', true); });
     root.addEventListener('keydown', (e) => { if (e.key === 'Escape' && S && !sheet) leave('back'); });
   }
   root.EyesBreach = {
     init, before, step, render, carry, open, close, back: backKey, isOpen: () => !!sheet, active: () => !!S, get easing() { return !!settle; }, fps: () => (settle ? 60 : !S || S.still ? 0 : S.st.low || host.lite() > 1 ? 30 : 60), cancel: (w) => { if (S) drop(w || 'asked'); }, leave: () => leave('asked'),
-    show: () => { if (!host) return false; close(); host.goHome(); return begin({ kind: 'show', stray: 'scrapper', gag: 'door', demo: true, seed: 90 }); }, invite: (s, gag) => begin({ kind: 'fight', stray: s, gag }),
+    show: () => { if (!host) return false; close(); host.goHome(); return begin({ kind: 'show', stray: 'scrapper', gag: 'door', demo: true, seed: 90 }); }, invite: (s, gag) => begin({ kind: 'fight', stray: s, gag }), earned, wear,
     journal: (d) => C.journal(localStorage, d), diagnostics: () => ({ on: !!S, phase: S ? S.st.phase : 'idle', T: S ? S.st.T : 0, gag: S ? S.st.gag || '' : '', stray: S ? S.o.stray || '' : '', demo: S ? S.demo : false, leaving: !!(S && S.leaving), help: S ? S.log.help.slice() : [], parts: S ? S.st.parts.length : 0, why: lastWhy, faults: faults.slice(), stats: Object.assign({}, stats), mode: prefs.mode, quiet: quietFor, dom: document.querySelectorAll('#breachFx,#breachUi').length })
   };
   if (root.__breachTest) root.EyesBreach.test = { S: () => S, begin, advance, set, reload: () => { prefs = read(); } };
