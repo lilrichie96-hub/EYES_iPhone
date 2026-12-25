@@ -1,4 +1,4 @@
-/* EYES 9.1 · BREACH. The canvas and its few touch spots exist only while something is happening. */
+/* EYES 9.2 · BREACH. The canvas and its few touch spots exist only while something is happening. */
 #breachFx { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 5; pointer-events: none; }
 #breachUi { position: absolute; inset: 0; pointer-events: none; }
 #breachUi .br-bar { position: absolute; z-index: 6; display: flex; gap: 4px; opacity: 0; animation: br-in 500ms 700ms ease forwards; }
@@ -31,6 +31,8 @@
 #eyesBreach .br-modes [aria-checked='true'] { background: rgba(176, 255, 228, 0.15); border-color: #b0ffe4; }
 #eyesBreach .br-note { margin: 12px 4px 0; color: #a5a8c6; font-size: 13px; }
 #eyesBreach .br-modes { display: grid; gap: 6px; } #eyesBreach .br-modes button { text-align: left; min-height: 56px; padding: 9px 16px; border-radius: 18px; border: 1px solid rgba(228, 232, 255, 0.14); }
+#eyesBreach .br-look { margin-top: 14px; } #eyesBreach .br-look button { position: relative; min-height: 78px; padding-left: 92px; } #eyesBreach .br-look .br-pic { position: absolute; left: 10px; top: 2px; margin: 0; } #eyesBreach .br-look b { display: block; font-weight: 600; }
+#eyesBreach .br-look [aria-pressed='true'] { background: rgba(104, 236, 212, 0.14); border-color: #8ff0dc; } #eyesBreach .br-look :disabled .br-pic { opacity: 0.35; filter: grayscale(1); }
 #eyesBreach.br-off .br-go, #eyesBreach.br-off .br-card { opacity: 0.36; }
 @media (max-width: 340px) { #eyesBreach .br-grid { grid-template-columns: 1fr 1fr; } #eyesBreach .br-body { padding-left: 12px; padding-right: 12px; } }
 @media (orientation: landscape) and (max-height: 480px) { #eyesBreach .br-top { padding-top: 8px; } #eyesBreach .br-top p { display: none; } #eyesBreach .br-go { min-height: 48px; } }

@@ -1,4 +1,4 @@
-/* EYES 9.1 · BREACH, the part that knows nothing about the page, Android or the launcher.
+/* EYES 9.2 · BREACH, the part that knows nothing about the page, Android or the launcher.
    Numbers in, numbers out: seeded chance, springs, the shape of a crack, when a visitor may come by itself, and the one
    line that goes in the journal afterwards. Works in Node, so its rules can be tested without a phone.
 
@@ -70,8 +70,13 @@
     // you, if you did anything
     if (has('tap')) two.push(L.stray === 'mote' ? 'You poked it and it dropped everything.' : L.stray === 'wraith' ? 'You poked it, which was brave.' : 'You poked it, which it did not expect.');
     // and the joke, whichever it was
-    const J = { door: [`${n} drew a door on the glass. It believed the door.`, `${n} drew a door. It worked for ${n} and not for it.`], present: [`${n} gave it a present. There was a glove in it.`, `${n} was very polite and gave it a present. It should not have opened it.`], pinball: [`It knocked ${n} into ${L.bump || 'the wall'}, and ${n} came all the way back.`], net: has('tap') ? [] : [`${n} went after it with a net and caught ${n}.`], lamp: has('tap') ? [] : [`${n} hung up a lamp, and let it keep the lamp.`], feather: [`${n} had a feather. It never stood a chance.`], plunger: [`${n} used a plunger.`, `${n} got everything back with a plunger.`], stare: [`${n} put on the special glasses and won a staring contest.`, `It blinked first. ${n} has mentioned this several times.`] }[L.gag] || [];
+    const J = { door: [`${n} drew a door on the glass. It believed the door.`, `${n} drew a door. It worked for ${n} and not for it.`], present: [`${n} gave it a present. There was a glove in it.`, `${n} was very polite and gave it a present. It should not have opened it.`], pinball: [`It knocked ${n} into ${L.bump || 'the wall'}, and ${n} came all the way back.`], net: has('tap') ? [] : [`${n} went after it with a net and caught ${n}.`], lamp: has('tap') ? [] : [`${n} hung up a lamp, and let it keep the lamp.`], feather: [`${n} had a feather. It never stood a chance.`], plunger: [`${n} used a plunger.`, `${n} got everything back with a plunger.`], stare: [`${n} put on the special glasses and won a staring contest.`, `It blinked first. ${n} has mentioned this several times.`],
+      cape: [`${n} had a red cape. It ran at it three times.`], peel: [`It stepped right over the banana peel, and then it stepped back.`], balloons: [`${n} gave it a balloon, and then three more. It has gone up in the world.`],
+      bubble: has('tap') ? [] : [`${n} blew a bubble round it and they played ball.`], cups: has('tap') ? [] : [`It hid the light under a cup. It was on ${n}'s head the whole time.`], mirror: has('tap') ? [] : [`It met somebody very good looking in a mirror.`], nap: has('tap') ? [] : [`${n} hung up a moon and it fell asleep in it.`],
+      straw: [`${n} used a straw and regretted it.`], pepper: [`It ate the pepper. It should not have eaten the pepper.`], freeze: [`${n} made it into an ice cube and kicked it home.`], cake: [`${n} went fishing with a cake and caught it.`],
+      tickle: [`It turns out it is ticklish.`], hands: [`They played rock, paper, scissors, and ${n} won two to one.`], lights: [`They argued about the light switch, and then ${n} sat on it.`], teddy: [`It only wanted something to hold. ${n} gave it a bear.`], dandy: [`${n} drew a moustache and a hat on it. It kept the hat.`] }[L.gag] || [];
     if (J.length) two.push(J[Math.min(J.length - 1, Math.floor(r() * J.length))]);
+    if (L.look) two.push(`It left some of itself behind, and it suits ${n}.`);
     if (has('pinch')) two.push('Then you pinched the hole shut.');
     if (L.claw) end.push('It left a claw in the door and had to come back for it.');
     if (L.tidy) end.push(`Afterwards ${n} straightened ${L.tidy} twice.`);

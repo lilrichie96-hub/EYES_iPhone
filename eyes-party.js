@@ -166,7 +166,7 @@
     S.live = true; S.ended = false; S.leaving = false;
     S.sid = inv.sid; S.key = inv.key; S.dnN = 0;
     S.n = Number(store('n') || 0);
-    S.eye = { name: inv.n || myName(), skin: mySkin() };
+    S.eye = { name: inv.n || myName(), skin: mySkin() === 'gloop' ? 'original' : mySkin() };      // 9.2: the computer has not met a Gloop
     hideInvite();
     build();
     openUi(true);

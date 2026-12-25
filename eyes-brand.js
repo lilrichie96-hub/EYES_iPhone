@@ -9,7 +9,8 @@
   const MATERIAL_RGB = {
     ember: [223, 172, 133],
     frost: [182, 203, 216],
-    nebula: [171, 141, 223]
+    nebula: [171, 141, 223],
+    gloop: [126, 226, 208]
   };
   const DEFAULT_RGB = [111, 193, 202];
 

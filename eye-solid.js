@@ -76,7 +76,7 @@ float hgt(float t){float g=t/uRip.x;return -uDent.w*exp(-g*g)+uRip.y*sin(t*7.-uR
     const X = P.lit || null, B = (X && litOf(g)) || g.plain, live = B === g.lit, reach = live && X.dent ? 1.12 : EDGE;
     const px = Math.min(MAX, Math.max(16, Math.ceil(dev * 2 * reach))); if (g.c.width < px) { let n = g.c.width; while (n < px) n *= 2; g.c.width = g.c.height = Math.min(MAX, n); }
     const yaw = clamp(turn.x * 0.48, -0.5, 0.5) + (live ? X.yaw : 0), pit = clamp(turn.y * 0.38, -0.36, 0.36) + (live ? X.pit : 0), cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pit), sp = Math.sin(pit), F = [sy * cp, sp, cy * cp], H = [cy, 0, -sy], K = [F[1] * H[2] - F[2] * H[1], F[2] * H[0] - F[0] * H[2], F[0] * H[1] - F[1] * H[0]];
-    const base = rgb((P.color || R.ownColor(dna))(1, 1)), home = ctx.canvas && (ctx.canvas.id === 'world' || ctx.canvas.id === 'breachFx'), L = home ? light : NEUTRAL, acc = P.own === false || !dna ? base : dna.accent.map((v) => v / 255), u = B.u;
+    const base = P.lidColor ? P.lidColor.map((v) => v / 255) : rgb((P.color || R.ownColor(dna))(1, 1)), home = ctx.canvas && (ctx.canvas.id === 'world' || ctx.canvas.id === 'breachFx'), L = home ? light : NEUTRAL, acc = P.own === false || !dna ? base : dna.accent.map((v) => v / 255), u = B.u;
     gl.bindTexture(gl.TEXTURE_2D, s.t); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, s.c);
     gl.useProgram(B.p); if (live) {
       LP.fill(0); X.l.forEach((l, i) => { LP.set(l.p, i * 4); LP[i * 4 + 3] = l.w; for (let j = 0; j < 3; j++) LC[i * 3 + j] = l.c[j] / 255; });
